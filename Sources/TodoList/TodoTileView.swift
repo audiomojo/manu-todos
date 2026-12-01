@@ -1,0 +1,213 @@
+import AppKit
+
+/// One to-do: urgency-colored border, checkbox, description, due date, and attachment chips.
+final class TodoTileView: DropTargetView, NSTextFieldDelegate {
+    var onComplete: (() -> Void)?
+    var onRename: ((String) -> Void)?
+    var onChangeDue: ((DayDate) -> Void)?
+    var onDelete: (() -> Void)?
+    var onOpenAttachment: ((Attachment) -> Bool)?
+    var onRemoveAttachment: ((Attachment) -> Void)?
+
+    private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let textField = DoubleClickTextField(wrappingLabelWithString: "")
+    private let dueButton = NSButton(title: "", target: nil, action: nil)
+    private let chips = NSStackView()
+    private var urgencyColor: NSColor = .systemGreen
+    private var todo: Todo?
+    private var calendar = Calendar.current
+    private var popover: NSPopover?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.borderWidth = 3
+
+        checkbox.target = self
+        checkbox.action = #selector(checked)
+        checkbox.setContentHuggingPriority(.required, for: .horizontal)
+
+        textField.maximumNumberOfLines = 3
+        textField.lineBreakMode = .byWordWrapping
+        textField.cell?.truncatesLastVisibleLine = true
+        textField.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
+        textField.delegate = self
+        textField.onDoubleClick = { [weak self] in self?.beginEditing() }
+        textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        dueButton.isBordered = false
+        dueButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        dueButton.target = self
+        dueButton.action = #selector(showDatePicker)
+        dueButton.toolTip = "Change due date"
+        dueButton.setContentHuggingPriority(.required, for: .horizontal)
+        dueButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let top = NSStackView(views: [checkbox, textField, dueButton])
+        top.alignment = .firstBaseline
+        top.distribution = .fill
+        top.spacing = 6
+        textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        // One chip per line so every name stays readable.
+        chips.orientation = .vertical
+        chips.alignment = .leading
+        chips.spacing = 3
+
+        let stack = NSStackView(views: [top, chips])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            top.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20),
+            chips.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -20),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    // Frames in the tile's coordinates, for the layout self-test.
+    var descriptionFrame: NSRect { convert(textField.bounds, from: textField) }
+    var dueFrame: NSRect { convert(dueButton.bounds, from: dueButton) }
+    var checkboxFrame: NSRect { convert(checkbox.bounds, from: checkbox) }
+
+    func show(_ todo: Todo, today: DayDate, calendar: Calendar, isMissing: (Attachment) -> Bool) {
+        self.todo = todo
+        self.calendar = calendar
+        checkbox.state = .off
+        if textField.currentEditor() == nil { textField.stringValue = todo.text }
+        textField.toolTip = todo.text
+        dueButton.title = dueLabel(todo.due, today: today, calendar: calendar)
+        switch DayDate.urgency(due: todo.due, today: today) {
+        case .later: urgencyColor = .systemGreen
+        case .today: urgencyColor = .systemYellow
+        case .overdue: urgencyColor = .systemRed
+        }
+        dueButton.contentTintColor = urgencyColor == .systemRed ? .systemRed : .labelColor
+        highlightChanged()
+
+        chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for attachment in todo.attachments {
+            let chip = AttachmentChip(attachment: attachment, isMissing: isMissing(attachment))
+            chip.onOpen = { [weak self] in self?.onOpenAttachment?(attachment) ?? false }
+            chip.onRemove = { [weak self] in self?.onRemoveAttachment?(attachment) }
+            chips.addArrangedSubview(chip)
+        }
+        chips.isHidden = todo.attachments.isEmpty
+    }
+
+    override func highlightChanged() {
+        layer?.borderColor = urgencyColor.cgColor
+        layer?.backgroundColor = (isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.15)
+                                                : NSColor.controlBackgroundColor).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance { highlightChanged() }
+    }
+
+    /// Wrapping text needs to know its width to report its height.
+    override func layout() {
+        super.layout()
+        let width = textField.frame.width
+        if width > 0, textField.preferredMaxLayoutWidth != width {
+            textField.preferredMaxLayoutWidth = width
+            needsLayout = true
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Delete", action: #selector(deleteTodo), keyEquivalent: "").target = self
+        return menu
+    }
+
+    // MARK: Actions
+
+    @objc private func checked() { onComplete?() }
+    @objc private func deleteTodo() { onDelete?() }
+
+    @objc private func showDatePicker() {
+        guard let todo else { return }
+        let picker = NSDatePicker()
+        picker.datePickerStyle = .clockAndCalendar
+        picker.datePickerElements = .yearMonthDay
+        picker.calendar = calendar
+        picker.timeZone = calendar.timeZone
+        picker.dateValue = todo.due.date(in: calendar)
+        picker.target = self
+        picker.action = #selector(datePicked(_:))
+        picker.sizeToFit()
+
+        let controller = NSViewController()
+        let container = NSView(frame: NSRect(origin: .zero, size: NSSize(width: picker.frame.width + 16,
+                                                                          height: picker.frame.height + 16)))
+        picker.frame.origin = NSPoint(x: 8, y: 8)
+        container.addSubview(picker)
+        controller.view = container
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = controller
+        popover.show(relativeTo: dueButton.bounds, of: dueButton, preferredEdge: .maxY)
+        self.popover = popover
+    }
+
+    @objc private func datePicked(_ picker: NSDatePicker) {
+        popover?.close()
+        onChangeDue?(DayDate(date: picker.dateValue, calendar: calendar))
+    }
+
+    // MARK: Editing the description
+
+    private var isCancelling = false
+
+    private func beginEditing() {
+        textField.isEditable = true
+        textField.isSelectable = true
+        textField.drawsBackground = true
+        window?.makeFirstResponder(textField)
+        textField.currentEditor()?.selectAll(nil)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            isCancelling = true
+            textField.stringValue = todo?.text ?? ""
+            window?.makeFirstResponder(nil)
+            return true
+        }
+        return false
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        textField.isEditable = false
+        textField.drawsBackground = false
+        let text = textField.stringValue
+        if isCancelling || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            textField.stringValue = todo?.text ?? ""
+        } else if text != todo?.text {
+            onRename?(text)
+        }
+        isCancelling = false
+    }
+}
+
+/// A label that reports double-clicks, for starting an inline edit.
+final class DoubleClickTextField: NSTextField {
+    var onDoubleClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        if !isEditable, event.clickCount == 2 { onDoubleClick?(); return }
+        super.mouseDown(with: event)
+    }
+}

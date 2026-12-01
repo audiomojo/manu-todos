@@ -7,6 +7,7 @@ func runSelfTest() -> Bool {
     testDayDate(run)
     testStore(run)
     testAttachments(run)
+    testTileLayout(run)
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0
 }

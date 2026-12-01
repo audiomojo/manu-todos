@@ -1,0 +1,46 @@
+import AppKit
+
+/// A view that accepts dropped emails and files. The window and each tile are one; the innermost one under the
+/// pointer gets the drop and highlights while something droppable is over it.
+class DropTargetView: NSView {
+    /// Called with the received attachments (after any promised files have arrived).
+    var onDrop: (([Attachment]) -> Void)?
+    /// Needed to save promised files.
+    var store: TodoStore?
+
+    var isHighlighted = false {
+        didSet { if isHighlighted != oldValue { highlightChanged() } }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes(DropReceiver.draggedTypes)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Subclasses redraw their highlight here.
+    func highlightChanged() {
+        wantsLayer = true
+        layer?.backgroundColor = isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor : nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
+    override func draggingExited(_ sender: NSDraggingInfo?) { isHighlighted = false }
+    override func draggingEnded(_ sender: NSDraggingInfo) { isHighlighted = false }
+
+    private func operation(for sender: NSDraggingInfo) -> NSDragOperation {
+        isHighlighted = DropReceiver.canAccept(sender)
+        return isHighlighted ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        isHighlighted = false
+        guard let store, DropReceiver.canAccept(sender) else { return false }
+        DropReceiver.receive(sender, store: store) { [weak self] attachments in
+            if attachments.isEmpty { NSSound.beep() } else { self?.onDrop?(attachments) }
+        }
+        return true
+    }
+}

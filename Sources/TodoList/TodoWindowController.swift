@@ -1,0 +1,266 @@
+import AppKit
+
+/// The floating window: an entry field on top, then one tile per open to-do, soonest due first.
+@MainActor
+final class TodoWindowController: NSObject, NSWindowDelegate {
+    let panel: NSPanel
+    private let store: TodoStore
+    private let calendar: Calendar
+    private var today: DayDate
+
+    private let field = NSTextField()
+    private let addButton = NSButton(title: "Add", target: nil, action: nil)
+    private let tilesStack = NSStackView()
+    private let scrollView = NSScrollView()
+    private var scrollHeight: NSLayoutConstraint!
+    private let emptyLabel = NSTextField(labelWithString: "Nothing to do — type above or drop an email")
+
+    private let frameDefaultsKey = "panelFrame"
+    private let minWidth: CGFloat = 280
+    /// True while we position the panel ourselves, so only user moves and resizes get saved.
+    private var isPlacing = false
+
+    init(store: TodoStore, calendar: Calendar = .current) {
+        self.store = store
+        self.calendar = calendar
+        self.today = store.today
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 200),
+                        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        panel.title = "To Do"
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = makeContent()
+        rebuild()
+        restoreFrame()
+        panel.delegate = self
+    }
+
+    // MARK: Building
+
+    private func makeContent() -> NSView {
+        field.placeholderString = "Add a to-do…"
+        field.target = self
+        field.action = #selector(submit)
+        addButton.bezelStyle = .rounded
+        addButton.target = self
+        addButton.action = #selector(submit)
+        let bar = NSStackView(views: [field, addButton])
+        bar.spacing = 8
+
+        tilesStack.orientation = .vertical
+        tilesStack.alignment = .leading
+        tilesStack.spacing = 6
+        tilesStack.translatesAutoresizingMaskIntoConstraints = false
+        let document = FlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(tilesStack)
+        scrollView.documentView = document
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollHeight = scrollView.heightAnchor.constraint(equalToConstant: 60)
+        NSLayoutConstraint.activate([
+            tilesStack.topAnchor.constraint(equalTo: document.topAnchor),
+            tilesStack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            tilesStack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            tilesStack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            document.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            document.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            document.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            scrollHeight,
+        ])
+
+        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.lineBreakMode = .byWordWrapping
+
+        let stack = NSStackView(views: [bar, scrollView])
+        stack.orientation = .vertical
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 12, right: 12)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for view in [bar, scrollView] {
+            view.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 12).isActive = true
+            view.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -12).isActive = true
+        }
+
+        // Dropping anywhere that isn't a tile makes a new to-do.
+        let content = DropTargetView()
+        content.store = store
+        content.onDrop = { [weak self] attachments in self?.addTodo(from: attachments) }
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+        return content
+    }
+
+    /// Replaces the tiles with one per open to-do, then fits the window to them.
+    private func rebuild() {
+        tilesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let open = store.open
+        if open.isEmpty {
+            add(emptyLabel)
+        }
+        for todo in open {
+            let tile = makeTile(for: todo.id)
+            tile.show(todo, today: today, calendar: calendar) { attachment in
+                attachment.kind == .file ? FileLink.resolve(attachment) == nil
+                    : !FileManager.default.fileExists(atPath: store.url(for: attachment)?.path ?? "")
+            }
+            add(tile)
+        }
+        fitHeight()
+    }
+
+    private func add(_ view: NSView) {
+        tilesStack.addArrangedSubview(view)
+        view.leadingAnchor.constraint(equalTo: tilesStack.leadingAnchor).isActive = true
+        view.trailingAnchor.constraint(equalTo: tilesStack.trailingAnchor).isActive = true
+    }
+
+    private func makeTile(for id: UUID) -> TodoTileView {
+        let tile = TodoTileView()
+        tile.store = store
+        tile.onComplete = { [weak self] in self?.store.complete(id) }
+        tile.onRename = { [weak self] text in self?.store.setText(id, text) }
+        tile.onChangeDue = { [weak self] due in self?.store.setDue(id, due) }
+        tile.onDelete = { [weak self] in self?.store.delete(id) }
+        tile.onDrop = { [weak self] attachments in self?.store.addAttachments(attachments, to: id) }
+        tile.onOpenAttachment = { [weak self] attachment in
+            guard let self else { return false }
+            return AttachmentOpener.open(attachment, in: id, store: self.store)
+        }
+        tile.onRemoveAttachment = { [weak self] attachment in self?.store.removeAttachment(attachment.id, from: id) }
+        return tile
+    }
+
+    // MARK: Updating
+
+    /// Called whenever the to-dos change and when the day changes.
+    func refresh(today: DayDate) {
+        self.today = today
+        rebuild()
+    }
+
+    func show() {
+        if !panel.isVisible, !isOnScreen(panel.frame) { placeAtDefault() }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(field)
+    }
+
+    func toggle() {
+        if panel.isVisible { panel.close() } else { show() }
+    }
+
+    // MARK: Adding
+
+    @objc private func submit() {
+        guard store.add(text: field.stringValue) != nil else { return }
+        field.stringValue = ""
+    }
+
+    /// A drop on the window: one new to-do named after the first item, with everything attached.
+    private func addTodo(from attachments: [Attachment]) {
+        guard let first = attachments.first else { return }
+        let name = first.kind == .email ? first.title : (first.title as NSString).deletingPathExtension
+        guard let todo = store.add(text: name.isEmpty ? first.title : name) else { return }
+        store.addAttachments(attachments, to: todo.id)
+    }
+
+    // MARK: Window placement
+
+    /// Sizes the window to its tiles (up to 70% of the screen, then they scroll), keeping the top edge where it is.
+    private func fitHeight() {
+        guard let content = panel.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        tilesStack.layoutSubtreeIfNeeded()
+        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
+        let maxTiles = (visible?.height ?? 800) * 0.7
+        scrollHeight.constant = min(max(tilesStack.fittingSize.height, 40), maxTiles)
+        content.layoutSubtreeIfNeeded()
+        let contentHeight = content.fittingSize.height
+        panel.contentMinSize = NSSize(width: minWidth, height: contentHeight)
+        panel.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: contentHeight)
+
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size.height = panel.frameRect(forContentRect: NSRect(x: 0, y: 0, width: frame.width, height: contentHeight)).height
+        if let visible {
+            frame.size.height = min(frame.size.height, visible.height)
+            frame.origin.y = max(top - frame.size.height, visible.minY)
+        } else {
+            frame.origin.y = top - frame.size.height
+        }
+        place(frame)
+    }
+
+    private func place(_ frame: NSRect) {
+        isPlacing = true
+        panel.setFrame(frame, display: true)
+        isPlacing = false
+    }
+
+    /// Puts the window back where the user left it: top-left corner and width; the height comes from the tiles.
+    private func restoreFrame() {
+        if let saved = UserDefaults.standard.string(forKey: frameDefaultsKey) {
+            let savedFrame = NSRectFromString(saved)
+            var frame = panel.frame
+            frame.size.width = max(savedFrame.width, minWidth)
+            frame.origin = NSPoint(x: savedFrame.minX, y: savedFrame.maxY - frame.height)
+            if isOnScreen(frame) {
+                place(frame)
+                fitHeight()
+                return
+            }
+        }
+        placeAtDefault()
+    }
+
+    /// Upper right of the screen that has focus.
+    private func placeAtDefault() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let margin: CGFloat = 16
+        let visible = screen.visibleFrame
+        let size = panel.frame.size
+        place(NSRect(x: visible.maxX - size.width - margin, y: visible.maxY - size.height - margin,
+                     width: size.width, height: size.height))
+    }
+
+    /// Enough of the window shows on some display to grab and use it.
+    private func isOnScreen(_ frame: NSRect) -> Bool {
+        guard frame.width > 0, frame.height > 0 else { return false }
+        return NSScreen.screens.contains { screen in
+            let shown = screen.visibleFrame.intersection(frame)
+            return shown.width >= min(frame.width, 100) && shown.height >= min(frame.height, 60)
+        }
+    }
+
+    private func saveFrame() {
+        guard !isPlacing else { return }
+        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
+    }
+
+    func windowDidMove(_ notification: Notification) { saveFrame() }
+
+    func windowDidResize(_ notification: Notification) {
+        saveFrame()
+        // Wrapped descriptions change height with the width.
+        guard !isPlacing else { return }
+        DispatchQueue.main.async { [weak self] in self?.fitHeight() }
+    }
+}
+
+/// Lays the tiles out from the top.
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
