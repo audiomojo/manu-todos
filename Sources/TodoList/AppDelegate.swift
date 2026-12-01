@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         windowController = TodoWindowController(store: store)
+        // The menu bar can run out of room and macOS hides the icon, so the window offers the same menu.
+        windowController.contextMenu = { [unowned self] in self.makeAppMenu() }
         store.onChange = { [weak self] in self?.refresh() }
 
         // Recolor when the day changes: at midnight, after sleep, or when the clock or time zone changes.
@@ -63,6 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showStatusMenu() {
+        // Attach the menu only for this click so left-click keeps toggling the window.
+        statusItem.menu = makeAppMenu()
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    /// Done ▸, Open at Login, Quit — for the menu bar icon and the window's right-click.
+    private func makeAppMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
@@ -87,11 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         login.state = LoginItem.isEnabled ? .on : .off
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit To Do List", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
-        // Attach the menu only for this click so left-click keeps toggling the window.
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
+        return menu
     }
 
     @objc private func markNotDone(_ sender: NSMenuItem) {

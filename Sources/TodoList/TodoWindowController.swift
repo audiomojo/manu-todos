@@ -4,6 +4,10 @@ import AppKit
 @MainActor
 final class TodoWindowController: NSObject, NSWindowDelegate {
     let panel: NSPanel
+    /// Right-clicking empty window space shows this (the menu bar icon's menu, which macOS may hide).
+    var contextMenu: (() -> NSMenu)? {
+        didSet { (panel.contentView as? DropTargetView)?.contextMenu = contextMenu }
+    }
     private let store: TodoStore
     private let calendar: Calendar
     private var today: DayDate

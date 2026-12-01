@@ -7,6 +7,8 @@ class DropTargetView: NSView {
     var onDrop: (([Attachment]) -> Void)?
     /// Needed to save promised files.
     var store: TodoStore?
+    /// Built fresh for each right-click.
+    var contextMenu: (() -> NSMenu)?
 
     var isHighlighted = false {
         didSet { if isHighlighted != oldValue { highlightChanged() } }
@@ -24,6 +26,8 @@ class DropTargetView: NSView {
         wantsLayer = true
         layer?.backgroundColor = isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor : nil
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? { contextMenu?() ?? super.menu(for: event) }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
