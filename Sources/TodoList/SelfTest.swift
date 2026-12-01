@@ -5,6 +5,7 @@ import AppKit
 func runSelfTest() -> Bool {
     let run = SelfTestRun()
     testDayDate(run)
+    testStore(run)
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0
 }
