@@ -37,6 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController.show()
     }
 
+    /// Opening the app again (Finder, Spotlight, Dock) shows the window — the way back when the menu bar is too
+    /// full for macOS to show the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        windowController.show()
+        return false
+    }
+
     /// Purges old done items, redraws for today, and sets the next midnight wake-up.
     @objc private func dayMayHaveChanged() {
         store.purgeDone()
