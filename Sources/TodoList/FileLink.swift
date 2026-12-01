@@ -10,10 +10,12 @@ enum FileLink {
     }
 
     /// Where the file is now, and a fresh bookmark if the old one went stale. Nil if it's gone or in the Trash.
-    static func resolve(_ attachment: Attachment) -> (url: URL, refreshedBookmark: Data?)? {
+    /// `mount: false` never mounts a volume or shows a dialog — for redrawing; opening a file may mount.
+    static func resolve(_ attachment: Attachment, mount: Bool = true) -> (url: URL, refreshedBookmark: Data?)? {
         if let bookmark = attachment.bookmark {
             var stale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale), isUsable(url) {
+            let options: URL.BookmarkResolutionOptions = mount ? [] : [.withoutUI, .withoutMounting]
+            if let url = try? URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &stale), isUsable(url) {
                 return (url, stale ? try? url.bookmarkData() : nil)
             }
         }

@@ -17,6 +17,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     private var todo: Todo?
     private var calendar = Calendar.current
     private var popover: NSPopover?
+    private var lastPickerDate: Date?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -152,6 +153,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         picker.calendar = calendar
         picker.timeZone = calendar.timeZone
         picker.dateValue = todo.due.date(in: calendar)
+        lastPickerDate = picker.dateValue
         picker.target = self
         picker.action = #selector(datePicked(_:))
         picker.sizeToFit()
@@ -171,6 +173,9 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     }
 
     @objc private func datePicked(_ picker: NSDatePicker) {
+        let previous = lastPickerDate ?? picker.dateValue
+        lastPickerDate = picker.dateValue
+        guard datePickCloses(previous: previous, picked: picker.dateValue, calendar: calendar) else { return }
         popover?.close()
         onChangeDue?(DayDate(date: picker.dateValue, calendar: calendar))
     }
@@ -178,6 +183,10 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     // MARK: Editing the description
 
     private var isCancelling = false
+
+    func beginEditingDescription() { beginEditing() }
+    /// Types into the open editor without ending the edit (for the self-test).
+    func typeIntoDescriptionEditor(_ text: String) { textField.currentEditor()?.string = text }
 
     private func beginEditing() {
         textField.isEditable = true
@@ -208,6 +217,11 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         }
         isCancelling = false
     }
+}
+
+/// The graphical picker also reports month-arrow clicks as picks; only a day picked in the shown month closes it.
+func datePickCloses(previous: Date, picked: Date, calendar: Calendar) -> Bool {
+    calendar.isDate(previous, equalTo: picked, toGranularity: .month)
 }
 
 /// A label that reports double-clicks, for starting an inline edit.

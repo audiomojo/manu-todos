@@ -108,16 +108,33 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Replaces the tiles with one per open to-do, then fits the window to them.
+    private var isRebuilding = false
+    private var rebuildAgain = false
+
+    /// Removing a tile that's being renamed ends the edit, which saves and asks for another rebuild
+    /// mid-rebuild; that request is run afterwards instead of nesting (which duplicated tiles).
     private func rebuild() {
+        if isRebuilding { rebuildAgain = true; return }
+        isRebuilding = true
+        defer { isRebuilding = false }
+        repeat {
+            rebuildAgain = false
+            rebuildOnce()
+        } while rebuildAgain
+    }
+
+    private func rebuildOnce() {
         tilesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        tiles = [:]
         let open = store.open
         if open.isEmpty {
             add(emptyLabel)
         }
         for todo in open {
             let tile = makeTile(for: todo.id)
+            tiles[todo.id] = tile
             tile.show(todo, today: today, calendar: calendar) { attachment in
-                attachment.kind == .file ? FileLink.resolve(attachment) == nil
+                attachment.kind == .file ? FileLink.resolve(attachment, mount: false) == nil
                     : !FileManager.default.fileExists(atPath: store.url(for: attachment)?.path ?? "")
             }
             add(tile)
@@ -138,7 +155,15 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         tile.onRename = { [weak self] text in self?.store.setText(id, text) }
         tile.onChangeDue = { [weak self] due in self?.store.setDue(id, due) }
         tile.onDelete = { [weak self] in self?.store.delete(id) }
-        tile.onDrop = { [weak self] attachments in self?.store.addAttachments(attachments, to: id) }
+        tile.onDrop = { [weak self] attachments in
+            guard let self else { return }
+            // The to-do may have been checked off or deleted while the files arrived.
+            if self.store.open.contains(where: { $0.id == id }) {
+                self.store.addAttachments(attachments, to: id)
+            } else {
+                self.addTodo(from: attachments)
+            }
+        }
         tile.onOpenAttachment = { [weak self] attachment in
             guard let self else { return false }
             return AttachmentOpener.open(attachment, in: id, store: self.store)
@@ -146,6 +171,14 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         tile.onRemoveAttachment = { [weak self] attachment in self?.store.removeAttachment(attachment.id, from: id) }
         return tile
     }
+
+    var tileCount: Int { tilesStack.arrangedSubviews.filter { $0 is TodoTileView }.count }
+    func tile(for id: UUID) -> TodoTileView? { tiles[id] }
+    private var tiles: [UUID: TodoTileView] = [:]
+
+    private let fieldEditor = NoDropFieldEditor()
+    /// Text fields here don't take drops, so a drop on the entry field makes a to-do instead of pasting a path.
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? { fieldEditor }
 
     // MARK: Updating
 
@@ -267,4 +300,16 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
 /// Lays the tiles out from the top.
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+/// A field editor that never registers for drags; they fall through to the window's drop target.
+final class NoDropFieldEditor: NSTextView {
+    convenience init() {
+        self.init(frame: .zero)
+        isFieldEditor = true
+        unregisterDraggedTypes()
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
+    override func updateDragTypeRegistration() { unregisterDraggedTypes() }
 }

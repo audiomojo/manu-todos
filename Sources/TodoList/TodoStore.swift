@@ -104,6 +104,19 @@ final class TodoStore {
 
     // MARK: Files
 
+    /// Deletes staging folders and saved emails/copies no to-do refers to (left by a quit mid-drop, say).
+    func sweepOrphans() {
+        let manager = FileManager.default
+        try? manager.removeItem(at: root.appendingPathComponent("incoming"))
+        let used = Set(todos.flatMap(\.attachments).compactMap { $0.storedPath?.split(separator: "/").dropLast().joined(separator: "/") })
+        for kind in ["emails", "copies"] {
+            let folder = root.appendingPathComponent(kind)
+            for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where !used.contains("\(kind)/\(name)") {
+                try? manager.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+    }
+
     func url(for attachment: Attachment) -> URL? {
         attachment.storedPath.map { root.appendingPathComponent($0) }
     }
@@ -138,15 +151,19 @@ final class TodoStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: file) else { return }
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
-            todos = try Self.decoder.decode([Todo].self, from: data)
+            todos = try Self.decoder.decode([Todo].self, from: Data(contentsOf: file))
         } catch {
-            // Keep the unreadable file for inspection instead of overwriting it on the next save.
-            let bad = root.appendingPathComponent("todos.json.bad")
-            try? FileManager.default.removeItem(at: bad)
+            // Keep the unreadable file instead of overwriting it on the next save, and never replace an older one.
+            var bad = root.appendingPathComponent("todos.json.bad")
+            var number = 2
+            while FileManager.default.fileExists(atPath: bad.path) {
+                bad = root.appendingPathComponent("todos.json.bad-\(number)")
+                number += 1
+            }
             try? FileManager.default.moveItem(at: file, to: bad)
-            NSLog("To Do List: couldn't read todos.json (\(error)); moved it to todos.json.bad")
+            NSLog("To Do List: couldn't read todos.json (\(error)); moved it to \(bad.lastPathComponent)")
         }
     }
 

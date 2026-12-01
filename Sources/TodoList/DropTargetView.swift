@@ -42,9 +42,16 @@ class DropTargetView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         isHighlighted = false
         guard let store, DropReceiver.canAccept(sender) else { return false }
-        DropReceiver.receive(sender, store: store) { [weak self] attachments in
-            if attachments.isEmpty { NSSound.beep() } else { self?.onDrop?(attachments) }
-        }
+        DropReceiver.receive(sender, store: store, completion: dropCompletion())
         return true
+    }
+
+    /// What to do with the received attachments.
+    func dropCompletion() -> ([Attachment]) -> Void {
+        // Held strongly: promised files can arrive after this view has been replaced.
+        let onDrop = self.onDrop
+        return { attachments in
+            if attachments.isEmpty { NSSound.beep() } else { onDrop?(attachments) }
+        }
     }
 }

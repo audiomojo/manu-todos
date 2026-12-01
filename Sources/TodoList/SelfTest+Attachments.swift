@@ -40,11 +40,13 @@ func testAttachments(_ run: SelfTestRun) {
     run.expect(link?.kind == .file && link?.title == "Q4.xlsx" && link?.lastPath == file.path, "FileLink.make")
     let renamed = file.deletingLastPathComponent().appendingPathComponent("Q4 final.xlsx")
     try? FileManager.default.moveItem(at: file, to: renamed)
-    let resolved = link.flatMap(FileLink.resolve)
+    let resolved = link.flatMap { FileLink.resolve($0) }
     run.expect(resolved?.url.resolvingSymlinksInPath().path == renamed.resolvingSymlinksInPath().path,
                "FileLink follows rename, got \(resolved?.url.path ?? "nil")")
+    run.expect(link.flatMap { FileLink.resolve($0, mount: false) }?.url.lastPathComponent == "Q4 final.xlsx",
+               "redraw-time resolve (no mounting) follows rename")
     try? FileManager.default.removeItem(at: renamed)
-    run.expect(link.flatMap(FileLink.resolve) == nil, "deleted file resolves to nil")
+    run.expect(link.flatMap { FileLink.resolve($0) } == nil, "deleted file resolves to nil")
     run.expect(FileLink.resolve(Attachment(id: UUID(), kind: .file, title: "x", storedPath: nil, bookmark: nil,
                                            lastPath: "/nonexistent/x")) == nil, "no bookmark and missing path is nil")
 }
