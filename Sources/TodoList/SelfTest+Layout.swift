@@ -55,3 +55,37 @@ func renderSnapshot(to path: String, dark: Bool) {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     try? FileManager.default.removeItem(at: root)
 }
+
+/// Double-clicking the description starts an inline edit; Return commits through onRename.
+@MainActor
+func testTileRename(_ run: SelfTestRun) {
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let todo = Todo(id: UUID(), text: "Old name", due: today, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: today, calendar: .current) { _ in false }
+    var renamed: String?
+    tile.onRename = { renamed = $0 }
+    let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 316, height: 120),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    tile.frame = NSRect(x: 0, y: 0, width: 316, height: 120)
+    window.contentView = tile
+    window.layoutIfNeeded()
+    window.orderFrontRegardless()
+    window.makeKey()
+    let point = tile.convert(NSPoint(x: tile.descriptionFrame.midX, y: tile.descriptionFrame.midY), to: nil)
+    for clicks in 1...2 {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: clicks, pressure: 1) {
+                window.sendEvent(event)
+            }
+        }
+    }
+    run.expect(tile.isEditingDescription, "double-click starts editing the description")
+    if tile.isEditingDescription {
+        tile.commitDescriptionEdit("New name")
+        run.expect(renamed == "New name", "commit renames, got \(renamed ?? "nil")")
+    }
+    window.orderOut(nil)
+}

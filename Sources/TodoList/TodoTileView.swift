@@ -28,6 +28,8 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         checkbox.action = #selector(checked)
         checkbox.setContentHuggingPriority(.required, for: .horizontal)
 
+        // Not selectable, or the first click hands the mouse to the text editor and the double-click never arrives.
+        textField.isSelectable = false
         textField.maximumNumberOfLines = 3
         textField.lineBreakMode = .byWordWrapping
         textField.cell?.truncatesLastVisibleLine = true
@@ -78,6 +80,12 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var descriptionFrame: NSRect { convert(textField.bounds, from: textField) }
     var dueFrame: NSRect { convert(dueButton.bounds, from: dueButton) }
     var checkboxFrame: NSRect { convert(checkbox.bounds, from: checkbox) }
+    var isEditingDescription: Bool { textField.currentEditor() != nil }
+    /// Types `text` into the open editor and presses Return (for the self-test).
+    func commitDescriptionEdit(_ text: String) {
+        textField.currentEditor()?.string = text
+        window?.makeFirstResponder(nil)
+    }
 
     func show(_ todo: Todo, today: DayDate, calendar: Calendar, isMissing: (Attachment) -> Bool) {
         self.todo = todo
