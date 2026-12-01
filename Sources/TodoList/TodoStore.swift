@@ -18,7 +18,7 @@ final class TodoStore {
             .appendingPathComponent("TodoList")
     }
 
-    init(root: URL = TodoStore.defaultRoot, now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
+    init(root: URL = TodoStore.defaultRoot, now: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent) {
         self.root = root
         self.now = now
         self.calendar = calendar

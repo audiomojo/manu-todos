@@ -3,14 +3,127 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TodoStore()
+    private var statusItem: NSStatusItem!
     private var windowController: TodoWindowController!
+    private var midnightTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        windowController = TodoWindowController(store: store)
-        store.onChange = { [weak self] in
-            guard let self else { return }
-            self.windowController.refresh(today: self.store.today)
+        NSApp.mainMenu = makeMainMenu()
+        LoginItem.enableOnFirstLaunch()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "To Do List")
+            button.imagePosition = .imageLeading
+            button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+
+        windowController = TodoWindowController(store: store)
+        store.onChange = { [weak self] in self?.refresh() }
+
+        // Recolor when the day changes: at midnight, after sleep, or when the clock or time zone changes.
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(dayMayHaveChanged), name: NSWorkspace.didWakeNotification, object: nil)
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
+            NotificationCenter.default.addObserver(self, selector: #selector(dayMayHaveChanged), name: name, object: nil)
+        }
+        dayMayHaveChanged()
         windowController.show()
+    }
+
+    /// Purges old done items, redraws for today, and sets the next midnight wake-up.
+    @objc private func dayMayHaveChanged() {
+        store.purgeDone()
+        refresh()
+        midnightTimer?.invalidate()
+        let fire = nextMidnight(after: Date(), calendar: .current).addingTimeInterval(1)
+        let timer = Timer(fire: fire, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dayMayHaveChanged() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        midnightTimer = timer
+    }
+
+    private func refresh() {
+        statusItem.button?.title = StatusMenu.statusTitle(count: store.dueOrOverdueCount)
+        statusItem.button?.contentTintColor = store.hasOverdue ? .systemRed : nil
+        windowController.refresh(today: store.today)
+    }
+
+    @objc private func statusItemClicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showStatusMenu()
+        } else {
+            windowController.toggle()
+        }
+    }
+
+    private func showStatusMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let doneMenu = NSMenu()
+        doneMenu.autoenablesItems = false
+        let done = store.done
+        if done.isEmpty {
+            doneMenu.addItem(withTitle: "No done items", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        for todo in done {
+            let item = doneMenu.addItem(withTitle: StatusMenu.doneItemTitle(todo, today: store.today, calendar: .current),
+                                        action: #selector(markNotDone(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = todo.id
+            item.toolTip = "Mark not done"
+        }
+        menu.addItem(withTitle: "Done", action: nil, keyEquivalent: "").submenu = doneMenu
+
+        menu.addItem(.separator())
+        let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
+        login.target = self
+        login.state = LoginItem.isEnabled ? .on : .off
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit To Do List", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        // Attach the menu only for this click so left-click keeps toggling the window.
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func markNotDone(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        store.uncomplete(id)
+        windowController.show()
+    }
+
+    @objc private func toggleOpenAtLogin() {
+        LoginItem.setEnabled(!LoginItem.isEnabled)
+    }
+
+    /// An accessory app shows no menu bar, but the key equivalents (⌘V, ⌘W, ⌘Q…) still route through it.
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit To Do List", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
+
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = fileMenu
+
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = editMenu
+
+        return main
     }
 }

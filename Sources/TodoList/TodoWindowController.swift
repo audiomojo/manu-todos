@@ -20,7 +20,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     /// True while we position the panel ourselves, so only user moves and resizes get saved.
     private var isPlacing = false
 
-    init(store: TodoStore, calendar: Calendar = .current) {
+    init(store: TodoStore, calendar: Calendar = .autoupdatingCurrent) {
         self.store = store
         self.calendar = calendar
         self.today = store.today
