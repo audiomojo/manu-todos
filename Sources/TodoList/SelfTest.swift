@@ -1,0 +1,27 @@
+import AppKit
+
+/// Checks run with `TodoList --self-test` (XCTest isn't available without Xcode).
+@MainActor
+func runSelfTest() -> Bool {
+    let run = SelfTestRun()
+    print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
+    return run.failures == 0
+}
+
+/// Counts and prints failed checks.
+final class SelfTestRun {
+    private(set) var failures = 0
+
+    func expect(_ condition: Bool, _ message: @autoclosure () -> String) {
+        guard !condition else { return }
+        failures += 1
+        print("FAIL \(message())")
+    }
+
+    /// A fresh empty folder for one test case.
+    func tempDir() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("TodoListTest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}
