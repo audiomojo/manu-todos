@@ -1,0 +1,5 @@
+.build/
+TodoList.app/
+.DS_Store
+install/
+.superpowers/
