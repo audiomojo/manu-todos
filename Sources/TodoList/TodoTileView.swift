@@ -114,14 +114,17 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     }
 
     override func highlightChanged() {
-        layer?.borderColor = urgencyColor.cgColor
-        layer?.backgroundColor = (isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.15)
-                                                : NSColor.controlBackgroundColor).cgColor
+        // Layer colors are fixed when set, so resolve them for this view's own light/dark mode.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = urgencyColor.cgColor
+            layer?.backgroundColor = (isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.15)
+                                                    : NSColor.controlBackgroundColor).cgColor
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        effectiveAppearance.performAsCurrentDrawingAppearance { highlightChanged() }
+        highlightChanged()
     }
 
     /// Wrapping text needs to know its width to report its height.

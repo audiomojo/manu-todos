@@ -24,7 +24,9 @@ class DropTargetView: NSView {
     /// Subclasses redraw their highlight here.
     func highlightChanged() {
         wantsLayer = true
-        layer?.backgroundColor = isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor : nil
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor : nil
+        }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu?() ?? super.menu(for: event) }

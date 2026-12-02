@@ -350,7 +350,14 @@ final class EntryField: NSTextField {
 
     private func setRing(_ on: Bool) {
         layer?.borderWidth = on ? Self.ringWidth : 0
-        layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        setRing(showsRing)
     }
 
     override func becomeFirstResponder() -> Bool {

@@ -89,3 +89,43 @@ func testTileRename(_ run: SelfTestRun) {
     }
     window.orderOut(nil)
 }
+
+/// Tiles and chips follow light and dark mode, even when they're rebuilt while a stale appearance is current
+/// (e.g. the Mac switched to light mode during the day after the app started in dark mode).
+@MainActor
+func testAppearanceColors(_ run: SelfTestRun) {
+    let light = NSAppearance(named: .aqua)!, dark = NSAppearance(named: .darkAqua)!
+    func resolved(_ color: NSColor, in appearance: NSAppearance) -> CGColor {
+        var cg = color.cgColor
+        appearance.performAsCurrentDrawingAppearance { cg = color.cgColor }
+        return cg
+    }
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let todo = Todo(id: UUID(), text: "Review contract", due: today, createdAt: Date(), completedAt: nil,
+                    attachments: [Attachment(id: UUID(), kind: .file, title: "Contract.pdf", storedPath: nil,
+                                             bookmark: nil, lastPath: nil)])
+    let tile = TodoTileView()
+    tile.appearance = light
+    dark.performAsCurrentDrawingAppearance {
+        tile.show(todo, today: today, calendar: .current) { _ in false }
+    }
+    run.expect(tile.layer?.backgroundColor == resolved(.controlBackgroundColor, in: light),
+               "light-mode tile gets a light background even when built under a stale dark appearance")
+    tile.appearance = dark
+    tile.viewDidChangeEffectiveAppearance()
+    run.expect(tile.layer?.backgroundColor == resolved(.controlBackgroundColor, in: dark),
+               "tile background turns dark in dark mode")
+
+    let chip = tile.subviewsDeep.compactMap { $0 as? AttachmentChip }.first
+    run.expect(chip != nil, "tile shows its attachment chip")
+    if let chip {
+        tile.appearance = light
+        chip.viewDidChangeEffectiveAppearance()
+        run.expect(chip.layer?.backgroundColor == resolved(AttachmentChip.background, in: light),
+                   "chip background follows the switch to light mode")
+    }
+}
+
+extension NSView {
+    var subviewsDeep: [NSView] { subviews + subviews.flatMap(\.subviewsDeep) }
+}

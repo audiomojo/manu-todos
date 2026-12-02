@@ -2,6 +2,8 @@ import AppKit
 
 /// "✉ Quarterly update ×" — click the title to open it, × to remove it.
 final class AttachmentChip: NSView {
+    static let background = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+
     var onOpen: (() -> Bool)?
     var onRemove: (() -> Void)?
 
@@ -12,7 +14,7 @@ final class AttachmentChip: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 5
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor
+        updateColors()
 
         let symbol = attachment.kind == .email ? "envelope" : "doc"
         titleButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: attachment.kind == .email ? "Email" : "File")
@@ -48,6 +50,15 @@ final class AttachmentChip: NSView {
             removeButton.widthAnchor.constraint(equalToConstant: 14),
             removeButton.heightAnchor.constraint(equalToConstant: 14),
         ])
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = Self.background.cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

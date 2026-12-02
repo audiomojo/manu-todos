@@ -9,6 +9,7 @@ func runSelfTest() -> Bool {
     testAttachments(run)
     testTileLayout(run)
     testTileRename(run)
+    testAppearanceColors(run)
     testStatusMenu(run)
     testWindowMenu(run)
     testPlacementNearIcon(run)
