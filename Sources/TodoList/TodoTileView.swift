@@ -23,7 +23,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 8
-        layer?.borderWidth = 3
+        layer?.borderWidth = 1.5
 
         checkbox.target = self
         checkbox.action = #selector(checked)
