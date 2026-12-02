@@ -195,8 +195,27 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         panel.makeFirstResponder(field)
     }
 
-    func toggle() {
-        if panel.isVisible { panel.close() } else { show() }
+    /// From the menu bar icon: brings the window to the clicked display (just under the icon) if it's elsewhere,
+    /// otherwise shows or hides it.
+    func toggle(nearIcon icon: NSRect? = nil) {
+        let screens = NSScreen.screens.map { (frame: $0.frame, visible: $0.visibleFrame) }
+        let moved = icon.flatMap { Self.placement(for: panel.frame, nearIcon: $0, screens: screens) }
+        if panel.isVisible, moved == nil { panel.close(); return }
+        if let moved { place(moved); fitHeight() }
+        show()
+    }
+
+    /// Where the window should go when the icon at `icon` is clicked, or nil if it's already on that display.
+    static func placement(for frame: NSRect, nearIcon icon: NSRect,
+                          screens: [(frame: NSRect, visible: NSRect)]) -> NSRect? {
+        let iconCenter = NSPoint(x: icon.midX, y: icon.midY)
+        guard let screen = screens.first(where: { $0.frame.contains(iconCenter) }) else { return nil }
+        let shown = screen.visible.intersection(frame)
+        if shown.width >= min(frame.width, 100), shown.height >= min(frame.height, 60) { return nil }
+        let visible = screen.visible
+        let width = min(frame.width, visible.width), height = min(frame.height, visible.height)
+        let x = min(max(icon.midX - width / 2, visible.minX), visible.maxX - width)
+        return NSRect(x: x, y: visible.maxY - height, width: width, height: height)
     }
 
     // MARK: Adding

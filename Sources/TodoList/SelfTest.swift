@@ -11,6 +11,7 @@ func runSelfTest() -> Bool {
     testTileRename(run)
     testStatusMenu(run)
     testWindowMenu(run)
+    testPlacementNearIcon(run)
     testReviewFixes(run)
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0

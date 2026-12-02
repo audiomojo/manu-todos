@@ -68,7 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             showStatusMenu()
         } else {
-            windowController.toggle()
+            let button = statusItem.button
+            let icon = button.flatMap { b in b.window.map { $0.convertToScreen(b.convert(b.bounds, to: nil)) } }
+            windowController.toggle(nearIcon: icon)
         }
     }
 
