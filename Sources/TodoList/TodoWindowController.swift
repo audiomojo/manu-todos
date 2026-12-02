@@ -12,7 +12,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     private let calendar: Calendar
     private var today: DayDate
 
-    private let field = NSTextField()
+    private let field = EntryField()
     private let addButton = NSButton(title: "Add", target: nil, action: nil)
     private let tilesStack = NSStackView()
     private let scrollView = NSScrollView()
@@ -331,4 +331,36 @@ final class NoDropFieldEditor: NSTextView {
 
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
     override func updateDragTypeRegistration() { unregisterDraggedTypes() }
+}
+
+/// The "Add a to-do…" box, with a focus ring half as thick as the system one.
+final class EntryField: NSTextField {
+    static let ringWidth: CGFloat = 1.5
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        focusRingType = .none
+        wantsLayer = true
+        layer?.cornerRadius = 4
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    var showsRing: Bool { (layer?.borderWidth ?? 0) > 0 }
+
+    private func setRing(_ on: Bool) {
+        layer?.borderWidth = on ? Self.ringWidth : 0
+        layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { setRing(true) }
+        return became
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        setRing(false)
+    }
 }

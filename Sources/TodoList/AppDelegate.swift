@@ -58,9 +58,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refresh() {
-        statusItem.button?.title = StatusMenu.statusTitle(count: store.dueOrOverdueCount)
-        statusItem.button?.contentTintColor = store.hasOverdue ? .systemRed : nil
+        updateStatusButton()
         windowController.refresh(today: store.today)
+    }
+
+    /// The icon stays a plain template (white on a dark menu bar, black on a light one) unless something is
+    /// overdue. Setting contentTintColor at all makes the menu bar draw it black, so red is baked into the image
+    /// and title instead.
+    private func updateStatusButton() {
+        guard let button = statusItem.button else { return }
+        let title = StatusMenu.statusTitle(count: store.dueOrOverdueCount)
+        let symbol = NSImage(systemSymbolName: "checklist", accessibilityDescription: "To Do List")
+        if store.hasOverdue {
+            let red = NSImage.SymbolConfiguration(paletteColors: [.systemRed])
+            let image = symbol?.withSymbolConfiguration(red)
+            image?.isTemplate = false
+            button.image = image
+            button.attributedTitle = NSAttributedString(string: title, attributes: [
+                .foregroundColor: NSColor.systemRed, .font: button.font ?? .systemFont(ofSize: NSFont.systemFontSize)])
+        } else {
+            button.image = symbol
+            button.title = title
+        }
     }
 
     @objc private func statusItemClicked() {
