@@ -55,6 +55,11 @@ enum WindowDock {
                     else if abs(f.minY - o.minY) <= threshold { f.origin.y = o.minY }
                     attachment = DockAttachment(side: best.0, offset: f.maxY - o.maxY)
                 }
+                // No attaching to a spot that isn't fully on a screen (e.g. under a window at the bottom).
+                if !fitsOnScreen(f, screens: screens) {
+                    f = frame
+                    attachment = nil
+                }
             }
         }
         guard let v = screen(for: f, in: screens) else { return (f, attachment) }
@@ -69,6 +74,7 @@ enum WindowDock {
             if abs(f.minY - v.minY) <= threshold { f.origin.y = v.minY }
             else if abs(f.maxY - v.maxY) <= threshold { f.origin.y = v.maxY - f.height }
         }
+        f = clamped(f, screens: screens)
         if let o = other, let a = attachment {
             attachment = DockAttachment(side: a.side, offset: lockY ? f.minX - o.minX : f.maxY - o.maxY)
         }
@@ -138,6 +144,12 @@ final class DockController {
     var place: (NSRect) -> Void
     /// Whether the window is showing; announced to the other app.
     var isShowing: () -> Bool
+    /// Saves a frame the dock moved the window to, so it reopens there.
+    var save: (NSRect) -> Void = { _ in }
+    /// The main screen's visible frame (for the default corner).
+    var mainScreen: () -> NSRect? = { NSScreen.main?.visibleFrame }
+    /// Whether the other app is running at all.
+    var peerIsRunning: () -> Bool
     private(set) var attachment: DockAttachment?
     /// The other window's frame, while it's showing.
     private(set) var peerFrame: NSRect?
@@ -150,7 +162,10 @@ final class DockController {
     private let screens: () -> [NSRect]
     private var observers: [NSObjectProtocol] = []
     private var dragTimer: Timer?
+    /// Opened in the default corner this launch and hasn't heard from the other app yet.
     private var placedAtDefault = false
+    /// True while announcing the end of a user drag, so an attached window detaches instead of following.
+    private var announcingDrag = false
 
     init(panel: NSWindow, app: String, peer: String, center: NotificationCenter = DistributedNotificationCenter.default(),
          defaults: UserDefaults = .standard, screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }) {
@@ -162,6 +177,7 @@ final class DockController {
         self.screens = screens
         place = { [weak panel] in panel?.setFrame($0, display: true) }
         isShowing = { [weak panel] in panel?.isVisible ?? false }
+        peerIsRunning = { !NSRunningApplication.runningApplications(withBundleIdentifier: peer).isEmpty }
         attachment = defaults.string(forKey: Self.attachmentKey).flatMap(DockAttachment.init(string:))
     }
 
@@ -176,15 +192,21 @@ final class DockController {
                 let from = note.userInfo?["app"] as? String
                 MainActor.assumeIsolated {
                     guard let self, from == self.peer else { return }
+                    // The other app just started; it's the one that moves if both are in the default corner.
+                    self.placedAtDefault = false
                     self.announce()
                 }
+            },
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                                   queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.goodbye() }
             },
         ]
         post(Self.helloNotification, ["app": app])
     }
 
     func stop() {
-        observers.forEach(center.removeObserver)
+        observers.forEach { center.removeObserver($0); NotificationCenter.default.removeObserver($0) }
         observers = []
         dragTimer?.invalidate()
     }
@@ -193,7 +215,14 @@ final class DockController {
     func announce() {
         guard let panel else { return }
         post(Self.frameNotification, ["app": app, "frame": NSStringFromRect(panel.frame), "visible": isShowing(),
-                                      "attachedToPeer": attachment != nil])
+                                      "attachedToPeer": attachment != nil, "dragged": announcingDrag])
+    }
+
+    /// Tells the other app this window is gone (the app is quitting).
+    func goodbye() {
+        guard let panel else { return }
+        post(Self.frameNotification, ["app": app, "frame": NSStringFromRect(panel.frame), "visible": false,
+                                      "attachedToPeer": attachment != nil, "dragged": false])
     }
 
     /// From windowDidMove: snaps once the drag is over (no mouse button down for a moment).
@@ -210,17 +239,19 @@ final class DockController {
     /// Snaps to close screen edges and to the other window, attaching or detaching.
     func snapNow() {
         guard let panel else { return }
-        let result = WindowDock.snapped(panel.frame, screens: screens(), other: peerFrame)
+        let result = WindowDock.snapped(panel.frame, screens: screens(), other: peerIsRunning() ? peerFrame : nil)
         setAttachment(result.attachment)
         placedAtDefault = false
+        announcingDrag = true
         if result.frame != panel.frame { place(result.frame) } else { announce() }
+        announcingDrag = false
+        save(panel.frame)
     }
 
     /// From the app after it resizes its own window: keep the attachment (a window above the other grows upward).
     func ownSizeChanged() {
         guard let panel, let attachment, let other = peerFrame else { return }
-        let target = WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens())
-        if abs(target.minX - panel.frame.minX) > 0.5 || abs(target.minY - panel.frame.minY) > 0.5 { place(target) }
+        moveIfNeeded(to: WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens()))
     }
 
     func detach() {
@@ -230,7 +261,7 @@ final class DockController {
 
     /// Launch position for a window of `size` whose last frame was `saved`.
     func restoredFrame(saved: NSRect?, size: NSSize) -> NSRect {
-        let main = NSScreen.main?.visibleFrame ?? screens().first ?? NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let main = mainScreen() ?? screens().first ?? NSRect(x: 0, y: 0, width: 1000, height: 800)
         let result = WindowDock.restored(saved: saved, size: size, screens: screens(), main: main, other: peerFrame)
         placedAtDefault = saved.map { !WindowDock.fitsOnScreen(NSRect(x: $0.minX, y: $0.maxY - size.height,
                                                                       width: size.width, height: size.height),
@@ -251,16 +282,26 @@ final class DockController {
         guard info["visible"] as? Bool == true else { peerFrame = nil; return }
         let other = NSRectFromString(frameString)
         peerFrame = other
-        if let attachment {
-            let target = WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens())
-            if abs(target.minX - panel.frame.minX) > 0.5 || abs(target.minY - panel.frame.minY) > 0.5 { place(target) }
-        } else if placedAtDefault, panel.frame.intersects(other) {
-            // Both landed in the default corner: go just below the other window.
+        let wasAtDefault = placedAtDefault
+        placedAtDefault = false
+        if info["dragged"] as? Bool == true {
+            // The user dragged the other window: windows move on their own, so stay put and let go of it.
+            if attachment != nil { setAttachment(nil) }
+        } else if let attachment {
+            moveIfNeeded(to: WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens()))
+        } else if wasAtDefault, panel.frame.intersects(other) {
+            // This app just opened in the default corner, where the other window already is: go just below it.
             let below = DockAttachment(side: .below, offset: 0)
             setAttachment(below)
-            placedAtDefault = false
-            place(WindowDock.following(below, other: other, size: panel.frame.size, screens: screens()))
+            moveIfNeeded(to: WindowDock.following(below, other: other, size: panel.frame.size, screens: screens()))
         }
+    }
+
+    private func moveIfNeeded(to target: NSRect) {
+        guard let panel else { return }
+        guard abs(target.minX - panel.frame.minX) > 0.5 || abs(target.minY - panel.frame.minY) > 0.5 else { return }
+        place(target)
+        save(panel.frame)
     }
 
     private func post(_ name: Notification.Name, _ info: [String: Any]) {

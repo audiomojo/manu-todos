@@ -33,6 +33,13 @@ func testDockGeometry(_ run: SelfTestRun) {
     result = WindowDock.snapped(window(x: 100, top: 505), screens: screens, other: other)
     run.expect(result.attachment == nil, "no attaching when the windows don't overlap along the edge")
 
+    let low = NSRect(x: 600, y: 50, width: 300, height: 200)
+    result = WindowDock.snapped(NSRect(x: 600, y: -95, width: 300, height: 150), screens: screens, other: low)
+    run.expect(result.attachment?.side != .below, "no attaching below a window with no room under it, got \(String(describing: result.attachment))")
+    run.expect(WindowDock.fitsOnScreen(result.frame, screens: screens), "a snapped window stays on screen, got \(result.frame)")
+    result = WindowDock.snapped(NSRect(x: 900, y: 300, width: 300, height: 150), screens: screens, other: nil)
+    run.expect(WindowDock.fitsOnScreen(result.frame, screens: screens), "a drop past the screen edge is pulled on screen, got \(result.frame)")
+
     let below = DockAttachment(side: .below, offset: 0)
     let size = NSSize(width: 300, height: 150)
     let grown = NSRect(x: 600, y: 400, width: 300, height: 300)
@@ -71,7 +78,7 @@ func testDockController(_ run: SelfTestRun) {
     let center = NotificationCenter()
     let screens = { [NSRect(x: 0, y: 0, width: 1000, height: 800)] }
     var suites: [String] = []
-    var showing = ["a": true, "b": true]
+    var showing = ["a": true, "b": true, "c": true, "d": true]
     func make(_ app: String, peer: String, frame: NSRect) -> (NSWindow, DockController) {
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
         window.setFrame(frame, display: false)
@@ -80,19 +87,25 @@ func testDockController(_ run: SelfTestRun) {
         let dock = DockController(panel: window, app: app, peer: peer, center: center,
                                   defaults: UserDefaults(suiteName: suite)!, screens: screens)
         dock.isShowing = { showing[app] ?? false }
+        dock.mainScreen = { screens()[0] }
+        dock.peerIsRunning = { true }
         dock.place = { window.setFrame($0, display: false); dock.announce() }
         dock.start()
         return (window, dock)
     }
     let (b, bDock) = make("b", peer: "a", frame: NSRect(x: 600, y: 500, width: 300, height: 200))
     let (a, aDock) = make("a", peer: "b", frame: NSRect(x: 605, y: 355, width: 300, height: 150))
+    var saved: NSRect?
+    aDock.save = { saved = $0 }
     bDock.announce()
     aDock.snapNow()
     run.expect(aDock.attachment == DockAttachment(side: .below, offset: 0), "A attaches below B, got \(String(describing: aDock.attachment))")
+    run.expect(saved == a.frame, "the snapped spot is saved, got \(String(describing: saved))")
     run.expect(a.frame == NSRect(x: 600, y: 350, width: 300, height: 150), "A snapped flush under B, got \(a.frame)")
 
     bDock.place(NSRect(x: 600, y: 400, width: 300, height: 300))
     run.expect(a.frame.maxY == 400 && a.frame.minX == 600, "A follows B as it grows, got \(a.frame)")
+    run.expect(saved == a.frame, "the followed spot is saved, got \(String(describing: saved))")
     let settled = a.frame
     bDock.announce()
     run.expect(a.frame == settled, "an unchanged B doesn't move A")
@@ -103,6 +116,18 @@ func testDockController(_ run: SelfTestRun) {
     showing["b"] = true
     bDock.announce()
     run.expect(a.frame.minX == 100 && a.frame.maxY == 400, "A follows again when B shows, got \(a.frame)")
+
+    // Dragging B (a user move, not growth) leaves A where it is and detaches it.
+    let beforeDrag = a.frame
+    b.setFrame(NSRect(x: 100, y: 100, width: 300, height: 300), display: false)
+    bDock.snapNow()
+    run.expect(a.frame == beforeDrag, "dragging B doesn't drag A along, got \(a.frame)")
+    run.expect(aDock.attachment == nil, "A detaches when B is dragged away")
+    b.setFrame(NSRect(x: 100, y: 400, width: 300, height: 300), display: false)
+    bDock.announce()
+    a.setFrame(NSRect(x: 100, y: 255, width: 300, height: 150), display: false)
+    aDock.snapNow()
+    run.expect(aDock.attachment != nil, "A attaches to B again")
 
     a.setFrame(NSRect(x: 0, y: 0, width: 300, height: 150), display: false)
     aDock.snapNow()
@@ -136,6 +161,27 @@ func testDockController(_ run: SelfTestRun) {
                                   defaults: UserDefaults(suiteName: suites[1])!, screens: screens)
     run.expect(restored.attachment == aDock.attachment, "the attachment is remembered across launches")
 
-    for dock in [aDock, bDock, restored] { dock.stop() }
+    // A window that opened in the default corner moves under the other only for the other's first announcement.
+    let (c, cDock) = make("c", peer: "d", frame: NSRect(x: 0, y: 0, width: 300, height: 150))
+    c.setFrame(cDock.restoredFrame(saved: nil, size: c.frame.size), display: false)
+    let (d, dDock) = make("d", peer: "c", frame: NSRect(x: 50, y: 50, width: 300, height: 100))
+    dDock.announce()
+    let corner = c.frame
+    d.setFrame(c.frame.offsetBy(dx: -20, dy: 0), display: false)
+    dDock.announce()
+    run.expect(c.frame == corner && cDock.attachment == nil, "no jump under the other window later on, got \(c.frame)")
+
+    // After the other app quits, there's nothing to snap to.
+    d.setFrame(NSRect(x: 100, y: 500, width: 300, height: 100), display: false)
+    dDock.announce()
+    dDock.goodbye()
+    run.expect(cDock.peerFrame == nil, "the other app quitting forgets its window")
+    dDock.announce()
+    cDock.peerIsRunning = { false }
+    c.setFrame(NSRect(x: 100, y: 345, width: 300, height: 150), display: false)
+    cDock.snapNow()
+    run.expect(cDock.attachment == nil, "no snapping to a window whose app isn't running")
+
+    for dock in [aDock, bDock, restored, cDock, dDock] { dock.stop() }
     for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
 }

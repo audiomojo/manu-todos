@@ -24,10 +24,13 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     /// True while we position the panel ourselves, so only user moves and resizes get saved.
     private var isPlacing = false
     private var dock: DockController!
+    /// Where the window's spot is saved; tests pass a throwaway store.
+    private let defaults: UserDefaults
 
     /// `dockCenter` is how it talks to Alarm Timer; tests and snapshots pass a private one.
     init(store: TodoStore, calendar: Calendar = .autoupdatingCurrent,
-         dockCenter: NotificationCenter = DistributedNotificationCenter.default()) {
+         dockCenter: NotificationCenter = DistributedNotificationCenter.default(), defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.store = store
         self.calendar = calendar
         self.today = store.today
@@ -40,8 +43,10 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = makeContent()
-        dock = DockController(panel: panel, app: "local.todolist", peer: "local.alarmtimer", center: dockCenter)
+        dock = DockController(panel: panel, app: "local.todolist", peer: "local.alarmtimer", center: dockCenter,
+                              defaults: defaults)
         dock.place = { [unowned self] in self.place($0) }
+        dock.save = { [unowned self] in self.defaults.set(NSStringFromRect($0), forKey: self.frameDefaultsKey) }
         rebuild()
         restoreFrame()
         panel.delegate = self
@@ -280,7 +285,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     /// Puts the window back where the user left it: top-left corner and width; the height comes from the tiles.
     /// Back where it was if that spot is fully on a screen; otherwise the upper right of the main screen.
     private func restoreFrame() {
-        let saved = UserDefaults.standard.string(forKey: frameDefaultsKey).map(NSRectFromString)
+        let saved = defaults.string(forKey: frameDefaultsKey).map(NSRectFromString)
         let size = NSSize(width: max(saved?.width ?? panel.frame.width, minWidth), height: panel.frame.height)
         place(dock.restoredFrame(saved: saved, size: size))
         fitHeight()
@@ -303,7 +308,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
 
     private func saveFrame() {
         guard !isPlacing else { return }
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
+        defaults.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
     }
 
     func windowDidMove(_ notification: Notification) {

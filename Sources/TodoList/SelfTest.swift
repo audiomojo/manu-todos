@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 func runSelfTest() -> Bool {
     let run = SelfTestRun()
+    let realSettings = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
     testDayDate(run)
     testStore(run)
     testAttachments(run)
@@ -19,6 +20,8 @@ func runSelfTest() -> Bool {
     testDockController(run)
     testReviewFixes(run)
     testDayChangeOnMainThread(run)
+    let after = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
+    run.expect(after == realSettings, "the self-test left the app's saved window settings alone, got \(after) vs \(realSettings)")
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0
 }
@@ -39,4 +42,12 @@ final class SelfTestRun {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
+}
+
+/// A throwaway settings store, so tests never touch the app's real saved window spot.
+func selfTestDefaults() -> UserDefaults {
+    let suite = "TodoListSelfTest-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.removePersistentDomain(forName: suite)
+    return defaults
 }
