@@ -48,6 +48,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         field.placeholderString = "Add a to-do…"
         field.target = self
         field.action = #selector(submit)
+        field.onHeightChange = { [weak self] in self?.fitHeight() }
         addButton.bezelStyle = .rounded
         addButton.target = self
         addButton.action = #selector(submit)
@@ -337,11 +338,47 @@ final class NoDropFieldEditor: NSTextView {
 final class EntryField: NSTextField {
     static let ringWidth: CGFloat = 1.5
 
+    static let minEditingLines = 3
+
+    /// Called when the box changes height, so the window can refit.
+    var onHeightChange: (() -> Void)?
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         focusRingType = .none
         wantsLayer = true
         layer?.cornerRadius = 4
+        usesSingleLineMode = false
+        cell?.wraps = true
+        cell?.isScrollable = false
+        lineBreakMode = .byWordWrapping
+    }
+
+    private var isEditingText: Bool { currentEditor() != nil }
+
+    /// One line when idle; while typing, at least three lines and tall enough for all the text.
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        guard isEditingText, bounds.width > 0 else { return size }
+        let lineHeight = ceil((font ?? .systemFont(ofSize: NSFont.systemFontSize)).boundingRectForFont.height)
+        let text = (currentEditor() as? NSTextView).map { view -> CGFloat in
+            guard let manager = view.layoutManager, let container = view.textContainer else { return 0 }
+            manager.ensureLayout(for: container)
+            return manager.usedRect(for: container).height
+        } ?? 0
+        let padding = max(size.height - lineHeight, 4)
+        size.height = max(lineHeight * CGFloat(Self.minEditingLines), ceil(text)) + padding
+        return size
+    }
+
+    private func heightMayHaveChanged() {
+        invalidateIntrinsicContentSize()
+        onHeightChange?()
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        heightMayHaveChanged()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -362,12 +399,13 @@ final class EntryField: NSTextField {
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
-        if became { setRing(true) }
+        if became { setRing(true); heightMayHaveChanged() }
         return became
     }
 
     override func textDidEndEditing(_ notification: Notification) {
         super.textDidEndEditing(notification)
         setRing(false)
+        heightMayHaveChanged()
     }
 }

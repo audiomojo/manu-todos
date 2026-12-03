@@ -129,3 +129,79 @@ func testAppearanceColors(_ run: SelfTestRun) {
 extension NSView {
     var subviewsDeep: [NSView] { subviews + subviews.flatMap(\.subviewsDeep) }
 }
+
+/// A tile shows its whole description, however long.
+@MainActor
+func testTileShowsWholeDescription(_ run: SelfTestRun) {
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let long = String(repeating: "Call the vendor about the renewal terms and the revised pricing. ", count: 6)
+    let todo = Todo(id: UUID(), text: long, due: today, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: today, calendar: .current) { _ in false }
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 316, height: 1000))
+    tile.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(tile)
+    NSLayoutConstraint.activate([
+        tile.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        tile.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        tile.topAnchor.constraint(equalTo: host.topAnchor),
+    ])
+    for _ in 0..<3 { host.layoutSubtreeIfNeeded() }
+    let lineHeight = NSFont.systemFont(ofSize: NSFont.systemFontSize + 2).boundingRectForFont.height
+    let lines = tile.descriptionFrame.height / lineHeight
+    run.expect(lines > 6, "long description isn't cut off at 3 lines, got \(lines) lines")
+}
+
+/// The "Add a to-do…" box is one line until you click in it, then at least three lines, growing with the text.
+@MainActor
+func testEntryFieldGrows(_ run: SelfTestRun) {
+    let field = EntryField()
+    field.placeholderString = "Add a to-do…"
+    let other = NSTextField()
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+    let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 300, height: 400),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = content
+    for view in [field, other] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+        field.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+        field.widthAnchor.constraint(equalToConstant: 260),
+        field.topAnchor.constraint(equalTo: content.topAnchor),
+        other.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+        other.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+    ])
+    window.makeFirstResponder(other)
+    window.layoutIfNeeded()
+    let idle = field.frame.height
+    let lineHeight = (field.font ?? .systemFont(ofSize: NSFont.systemFontSize)).boundingRectForFont.height
+    run.expect(idle < lineHeight * 2, "one line when not in use, got \(idle)")
+
+    window.makeFirstResponder(field)
+    window.layoutIfNeeded()
+    let editing = field.frame.height
+    run.expect(editing >= lineHeight * 3, "at least three lines while typing, got \(editing) (line \(lineHeight))")
+
+    (field.currentEditor() as? NSTextView)?.insertText(String(repeating: "Ask Dana for the signed contract and the invoice. ", count: 5), replacementRange: NSRange(location: NSNotFound, length: 0))
+    window.layoutIfNeeded()
+    run.expect(field.frame.height > editing, "grows with long text, got \(field.frame.height)")
+    run.expect(field.stringValue.hasPrefix("Ask Dana"), "typed text is in the field")
+
+    let target = ReturnCatcher()
+    field.target = target
+    field.action = #selector(ReturnCatcher.fired)
+    (field.currentEditor() as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    run.expect(target.count == 1, "Return adds the to-do rather than starting a new line")
+    run.expect(!field.stringValue.contains("\n"), "no line break typed into the to-do")
+
+    window.makeFirstResponder(other)
+    window.layoutIfNeeded()
+    run.expect(field.frame.height < lineHeight * 2, "back to one line after leaving it, got \(field.frame.height)")
+}
+
+private final class ReturnCatcher: NSObject {
+    var count = 0
+    @objc func fired() { count += 1 }
+}

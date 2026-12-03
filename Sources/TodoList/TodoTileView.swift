@@ -31,9 +31,8 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
 
         // Not selectable, or the first click hands the mouse to the text editor and the double-click never arrives.
         textField.isSelectable = false
-        textField.maximumNumberOfLines = 3
+        textField.maximumNumberOfLines = 0
         textField.lineBreakMode = .byWordWrapping
-        textField.cell?.truncatesLastVisibleLine = true
         textField.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
         textField.delegate = self
         textField.onDoubleClick = { [weak self] in self?.beginEditing() }
