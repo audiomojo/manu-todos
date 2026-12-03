@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var windowController: TodoWindowController!
     private var midnightTimer: Timer?
+    private var dayObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -29,9 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Recolor when the day changes: at midnight, after sleep, or when the clock or time zone changes.
         let center = NSWorkspace.shared.notificationCenter
-        center.addObserver(self, selector: #selector(dayMayHaveChanged), name: NSWorkspace.didWakeNotification, object: nil)
-        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
-            NotificationCenter.default.addObserver(self, selector: #selector(dayMayHaveChanged), name: name, object: nil)
+        // These can arrive on a background thread (NSCalendarDayChanged does, at midnight), so hop to main.
+        dayObservers = observeOnMainThread([NSWorkspace.didWakeNotification], center: center) { [weak self] in
+            self?.dayMayHaveChanged()
+        } + observeOnMainThread([.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged]) {
+            [weak self] in self?.dayMayHaveChanged()
         }
         dayMayHaveChanged()
         windowController.show()
@@ -45,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Purges old done items, redraws for today, and sets the next midnight wake-up.
-    @objc private func dayMayHaveChanged() {
+    private func dayMayHaveChanged() {
         store.purgeDone()
         refresh()
         midnightTimer?.invalidate()

@@ -111,3 +111,18 @@ func testReviewFixes(_ run: SelfTestRun) {
         for name in badFiles { chmod(root.appendingPathComponent(name).path, 0o644) }
     }
 }
+
+/// macOS posts NSCalendarDayChanged at midnight on a background queue; the app's handler rebuilds the window,
+/// which crashes unless it runs on the main thread.
+@MainActor
+func testDayChangeOnMainThread(_ run: SelfTestRun) {
+    let center = NotificationCenter()
+    let name = Notification.Name("TodoListSelfTestDayChanged")
+    var ranOnMain: Bool?
+    let tokens = observeOnMainThread([name], center: center) { ranOnMain = Thread.isMainThread }
+    DispatchQueue.global(qos: .userInteractive).async { center.post(name: name, object: nil) }
+    let deadline = Date().addingTimeInterval(2)
+    while ranOnMain == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    run.expect(ranOnMain == true, "a day-change notice posted off the main thread is handled on it, got \(String(describing: ranOnMain))")
+    tokens.forEach(center.removeObserver)
+}
