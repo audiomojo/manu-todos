@@ -44,7 +44,7 @@ func renderSnapshot(to path: String, dark: Bool) {
     _ = store.add(text: "Review contract")
     _ = store.add(text: "Book flights", due: today.adding(days: 3, calendar: .current))
     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-    let controller = TodoWindowController(store: store)
+    let controller = TodoWindowController(store: store, dockCenter: NotificationCenter())
     store.onChange = { controller.refresh(today: store.today) }
     controller.refresh(today: today)
     guard let view = controller.panel.contentView else { return }

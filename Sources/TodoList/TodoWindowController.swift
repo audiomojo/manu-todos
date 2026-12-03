@@ -23,8 +23,11 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
     private let minWidth: CGFloat = 280
     /// True while we position the panel ourselves, so only user moves and resizes get saved.
     private var isPlacing = false
+    private var dock: DockController!
 
-    init(store: TodoStore, calendar: Calendar = .autoupdatingCurrent) {
+    /// `dockCenter` is how it talks to Alarm Timer; tests and snapshots pass a private one.
+    init(store: TodoStore, calendar: Calendar = .autoupdatingCurrent,
+         dockCenter: NotificationCenter = DistributedNotificationCenter.default()) {
         self.store = store
         self.calendar = calendar
         self.today = store.today
@@ -37,9 +40,12 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = makeContent()
+        dock = DockController(panel: panel, app: "local.todolist", peer: "local.alarmtimer", center: dockCenter)
+        dock.place = { [unowned self] in self.place($0) }
         rebuild()
         restoreFrame()
         panel.delegate = self
+        dock.start()
     }
 
     // MARK: Building
@@ -194,6 +200,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        dock.announce()
     }
 
     /// From the menu bar icon: brings the window to the clicked display (just under the icon) if it's elsewhere,
@@ -202,7 +209,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         let screens = NSScreen.screens.map { (frame: $0.frame, visible: $0.visibleFrame) }
         let moved = icon.flatMap { Self.placement(for: panel.frame, nearIcon: $0, screens: screens) }
         if panel.isVisible, moved == nil { panel.close(); return }
-        if let moved { place(moved); fitHeight() }
+        if let moved { dock.detach(); place(moved); fitHeight() }
         show()
     }
 
@@ -259,28 +266,24 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
             frame.origin.y = top - frame.size.height
         }
         place(frame)
+        dock?.ownSizeChanged()
     }
 
+    /// Moves the window without counting it as the user's move, and tells Alarm Timer where it is.
     private func place(_ frame: NSRect) {
         isPlacing = true
         panel.setFrame(frame, display: true)
         isPlacing = false
+        dock?.announce()
     }
 
     /// Puts the window back where the user left it: top-left corner and width; the height comes from the tiles.
+    /// Back where it was if that spot is fully on a screen; otherwise the upper right of the main screen.
     private func restoreFrame() {
-        if let saved = UserDefaults.standard.string(forKey: frameDefaultsKey) {
-            let savedFrame = NSRectFromString(saved)
-            var frame = panel.frame
-            frame.size.width = max(savedFrame.width, minWidth)
-            frame.origin = NSPoint(x: savedFrame.minX, y: savedFrame.maxY - frame.height)
-            if isOnScreen(frame) {
-                place(frame)
-                fitHeight()
-                return
-            }
-        }
-        placeAtDefault()
+        let saved = UserDefaults.standard.string(forKey: frameDefaultsKey).map(NSRectFromString)
+        let size = NSSize(width: max(saved?.width ?? panel.frame.width, minWidth), height: panel.frame.height)
+        place(dock.restoredFrame(saved: saved, size: size))
+        fitHeight()
     }
 
     /// Upper right of the screen that has focus.
@@ -293,13 +296,9 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
                      width: size.width, height: size.height))
     }
 
-    /// Enough of the window shows on some display to grab and use it.
+    /// The whole window is on some display.
     private func isOnScreen(_ frame: NSRect) -> Bool {
-        guard frame.width > 0, frame.height > 0 else { return false }
-        return NSScreen.screens.contains { screen in
-            let shown = screen.visibleFrame.intersection(frame)
-            return shown.width >= min(frame.width, 100) && shown.height >= min(frame.height, 60)
-        }
+        WindowDock.fitsOnScreen(frame, screens: NSScreen.screens.map(\.visibleFrame))
     }
 
     private func saveFrame() {
@@ -307,7 +306,14 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
     }
 
-    func windowDidMove(_ notification: Notification) { saveFrame() }
+    func windowDidMove(_ notification: Notification) {
+        saveFrame()
+        if !isPlacing { dock.dragMayHaveEnded() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.dock.announce() }
+    }
 
     func windowDidResize(_ notification: Notification) {
         saveFrame()

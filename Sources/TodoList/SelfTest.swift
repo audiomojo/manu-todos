@@ -16,6 +16,7 @@ func runSelfTest() -> Bool {
     testWindowMenu(run)
     testPlacementNearIcon(run)
     testDockGeometry(run)
+    testDockController(run)
     testReviewFixes(run)
     testDayChangeOnMainThread(run)
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")

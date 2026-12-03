@@ -125,3 +125,149 @@ enum WindowDock {
         return f
     }
 }
+
+/// Wires one app's window to the other app's: announces this window's frame, follows the other when attached,
+/// and snaps when a drag ends. Each app moves only its own window; they talk over distributed notifications.
+@MainActor
+final class DockController {
+    static let frameNotification = Notification.Name("local.windowdock.frame")
+    static let helloNotification = Notification.Name("local.windowdock.hello")
+    private static let attachmentKey = "dockAttachment"
+
+    /// The app's own placement (which shouldn't count as the user moving the window).
+    var place: (NSRect) -> Void
+    /// Whether the window is showing; announced to the other app.
+    var isShowing: () -> Bool
+    private(set) var attachment: DockAttachment?
+    /// The other window's frame, while it's showing.
+    private(set) var peerFrame: NSRect?
+
+    private weak var panel: NSWindow?
+    private let app: String
+    private let peer: String
+    private let center: NotificationCenter
+    private let defaults: UserDefaults
+    private let screens: () -> [NSRect]
+    private var observers: [NSObjectProtocol] = []
+    private var dragTimer: Timer?
+    private var placedAtDefault = false
+
+    init(panel: NSWindow, app: String, peer: String, center: NotificationCenter = DistributedNotificationCenter.default(),
+         defaults: UserDefaults = .standard, screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }) {
+        self.panel = panel
+        self.app = app
+        self.peer = peer
+        self.center = center
+        self.defaults = defaults
+        self.screens = screens
+        place = { [weak panel] in panel?.setFrame($0, display: true) }
+        isShowing = { [weak panel] in panel?.isVisible ?? false }
+        attachment = defaults.string(forKey: Self.attachmentKey).flatMap(DockAttachment.init(string:))
+    }
+
+    /// Starts listening (on the main queue) and asks the other app where its window is.
+    func start() {
+        observers = [
+            center.addObserver(forName: Self.frameNotification, object: nil, queue: .main) { [weak self] note in
+                let info = note.userInfo ?? [:]
+                MainActor.assumeIsolated { self?.peerAnnounced(info) }
+            },
+            center.addObserver(forName: Self.helloNotification, object: nil, queue: .main) { [weak self] note in
+                let from = note.userInfo?["app"] as? String
+                MainActor.assumeIsolated {
+                    guard let self, from == self.peer else { return }
+                    self.announce()
+                }
+            },
+        ]
+        post(Self.helloNotification, ["app": app])
+    }
+
+    func stop() {
+        observers.forEach(center.removeObserver)
+        observers = []
+        dragTimer?.invalidate()
+    }
+
+    /// Tells the other app where this window is. Call after every frame change, show and close.
+    func announce() {
+        guard let panel else { return }
+        post(Self.frameNotification, ["app": app, "frame": NSStringFromRect(panel.frame), "visible": isShowing(),
+                                      "attachedToPeer": attachment != nil])
+    }
+
+    /// From windowDidMove: snaps once the drag is over (no mouse button down for a moment).
+    func dragMayHaveEnded() {
+        dragTimer?.invalidate()
+        dragTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if NSEvent.pressedMouseButtons & 1 != 0 { self.dragMayHaveEnded() } else { self.snapNow() }
+            }
+        }
+    }
+
+    /// Snaps to close screen edges and to the other window, attaching or detaching.
+    func snapNow() {
+        guard let panel else { return }
+        let result = WindowDock.snapped(panel.frame, screens: screens(), other: peerFrame)
+        setAttachment(result.attachment)
+        placedAtDefault = false
+        if result.frame != panel.frame { place(result.frame) } else { announce() }
+    }
+
+    /// From the app after it resizes its own window: keep the attachment (a window above the other grows upward).
+    func ownSizeChanged() {
+        guard let panel, let attachment, let other = peerFrame else { return }
+        let target = WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens())
+        if abs(target.minX - panel.frame.minX) > 0.5 || abs(target.minY - panel.frame.minY) > 0.5 { place(target) }
+    }
+
+    func detach() {
+        setAttachment(nil)
+        placedAtDefault = false
+    }
+
+    /// Launch position for a window of `size` whose last frame was `saved`.
+    func restoredFrame(saved: NSRect?, size: NSSize) -> NSRect {
+        let main = NSScreen.main?.visibleFrame ?? screens().first ?? NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let result = WindowDock.restored(saved: saved, size: size, screens: screens(), main: main, other: peerFrame)
+        placedAtDefault = saved.map { !WindowDock.fitsOnScreen(NSRect(x: $0.minX, y: $0.maxY - size.height,
+                                                                      width: size.width, height: size.height),
+                                                               screens: screens()) } ?? true
+        if let attached = result.attachment { setAttachment(attached) }
+        return result.frame
+    }
+
+    private func setAttachment(_ value: DockAttachment?) {
+        attachment = value
+        if let value { defaults.set(value.stringValue, forKey: Self.attachmentKey) }
+        else { defaults.removeObject(forKey: Self.attachmentKey) }
+    }
+
+    private func peerAnnounced(_ info: [AnyHashable: Any]) {
+        guard info["app"] as? String == peer, let frameString = info["frame"] as? String, let panel else { return }
+        if info["attachedToPeer"] as? Bool == true, attachment != nil { setAttachment(nil) }
+        guard info["visible"] as? Bool == true else { peerFrame = nil; return }
+        let other = NSRectFromString(frameString)
+        peerFrame = other
+        if let attachment {
+            let target = WindowDock.following(attachment, other: other, size: panel.frame.size, screens: screens())
+            if abs(target.minX - panel.frame.minX) > 0.5 || abs(target.minY - panel.frame.minY) > 0.5 { place(target) }
+        } else if placedAtDefault, panel.frame.intersects(other) {
+            // Both landed in the default corner: go just below the other window.
+            let below = DockAttachment(side: .below, offset: 0)
+            setAttachment(below)
+            placedAtDefault = false
+            place(WindowDock.following(below, other: other, size: panel.frame.size, screens: screens()))
+        }
+    }
+
+    private func post(_ name: Notification.Name, _ info: [String: Any]) {
+        if let distributed = center as? DistributedNotificationCenter {
+            distributed.postNotificationName(name, object: nil, userInfo: info, deliverImmediately: true)
+        } else {
+            center.post(name: name, object: nil, userInfo: info)
+        }
+    }
+}

@@ -48,6 +48,18 @@ The icon shows how many to-dos are due today or overdue, in red if any are overd
 - **Open at Login** – on by default after the first launch
 - **Quit To Do List**
 
+### Sticky windows
+
+The window snaps into place when you let go of it:
+
+- **Screen edges:** within about 12 points of the left, right, top or bottom of the screen, it snaps flush against that edge.
+- **Alarm Timer:** dropped against Alarm Timer's window, it snaps flush to its bottom, top or side and stays attached. The two windows also line up along their edges.
+- **Following:** an attached window follows when the other one moves or changes size. For example, To Do under Alarm Timer slides down when a timer is added. It stops at the edge of the screen rather than going off it.
+- **Detaching:** each window still moves on its own; drag an attached window away to detach it. Clicking the menu bar icon on another display also detaches it.
+- **Reopening:** at launch the window returns to its last spot only if it fits entirely on a screen. Otherwise it goes to the upper right of the main screen, or just under Alarm Timer if Alarm Timer is already there.
+
+The two apps tell each other where their windows are with system notifications. Each moves only its own window, so no extra permissions are needed. Either works alone.
+
 ### Things it remembers
 
 Everything survives quitting, restarts and reboots: to-dos, done items, attachments, and the window's position and width (its height fits the tiles).
@@ -93,6 +105,8 @@ Drag and drop and opening in Outlook can't be self-tested. After changes there, 
 6. The menu bar count matches the yellow and red tiles and turns red with an overdue to-do.
 7. Quit and reopen: everything is back, window in the same place.
 8. Leave the Mac asleep past midnight: colors and dates are right on wake.
+9. With Alarm Timer running, drop To Do just under it: it snaps flush. Add a timer: To Do moves down with it. Drag To Do away: it no longer follows.
+10. Drop the window near a screen edge: it snaps to it. Quit and reopen both apps: each comes back in place, still attached.
 
 ## Project layout
 
@@ -107,6 +121,7 @@ Drag and drop and opening in Outlook can't be self-tested. After changes there, 
 | `AttachmentOpener.swift` | Opens emails in Outlook and everything else in its default app |
 | `TodoWindowController.swift`, `TodoTileView.swift`, `AttachmentChip.swift` | The window and its tiles |
 | `AppDelegate.swift`, `StatusMenu.swift`, `LoginItem.swift` | Menu bar icon, Done menu, day rollover, Open at Login |
+| `WindowDock.swift` | Sticky windows: snapping and following Alarm Timer (same file in both repos) |
 | `SelfTest*.swift` | The `--self-test` checks and `--snapshot` |
 | `icon/` | App icon and the script that draws it (`make-icon.sh`) |
 | `docs/superpowers/` | Design and implementation plan |

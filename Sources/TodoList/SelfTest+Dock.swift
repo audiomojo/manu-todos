@@ -64,3 +64,78 @@ func testDockGeometry(_ run: SelfTestRun) {
     run.expect(DockAttachment(string: leftOf.stringValue) == leftOf, "attachment survives saving, got \(leftOf.stringValue)")
     run.expect(DockAttachment(string: "sideways:x") == nil, "garbage isn't an attachment")
 }
+
+/// Two windows in one process stand in for the two apps, talking over a private notification center.
+@MainActor
+func testDockController(_ run: SelfTestRun) {
+    let center = NotificationCenter()
+    let screens = { [NSRect(x: 0, y: 0, width: 1000, height: 800)] }
+    var suites: [String] = []
+    var showing = ["a": true, "b": true]
+    func make(_ app: String, peer: String, frame: NSRect) -> (NSWindow, DockController) {
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.setFrame(frame, display: false)
+        let suite = "DockTest-\(UUID().uuidString)"
+        suites.append(suite)
+        let dock = DockController(panel: window, app: app, peer: peer, center: center,
+                                  defaults: UserDefaults(suiteName: suite)!, screens: screens)
+        dock.isShowing = { showing[app] ?? false }
+        dock.place = { window.setFrame($0, display: false); dock.announce() }
+        dock.start()
+        return (window, dock)
+    }
+    let (b, bDock) = make("b", peer: "a", frame: NSRect(x: 600, y: 500, width: 300, height: 200))
+    let (a, aDock) = make("a", peer: "b", frame: NSRect(x: 605, y: 355, width: 300, height: 150))
+    bDock.announce()
+    aDock.snapNow()
+    run.expect(aDock.attachment == DockAttachment(side: .below, offset: 0), "A attaches below B, got \(String(describing: aDock.attachment))")
+    run.expect(a.frame == NSRect(x: 600, y: 350, width: 300, height: 150), "A snapped flush under B, got \(a.frame)")
+
+    bDock.place(NSRect(x: 600, y: 400, width: 300, height: 300))
+    run.expect(a.frame.maxY == 400 && a.frame.minX == 600, "A follows B as it grows, got \(a.frame)")
+    let settled = a.frame
+    bDock.announce()
+    run.expect(a.frame == settled, "an unchanged B doesn't move A")
+
+    showing["b"] = false
+    bDock.place(NSRect(x: 100, y: 400, width: 300, height: 300))
+    run.expect(a.frame == settled, "A stays put while B is hidden, got \(a.frame)")
+    showing["b"] = true
+    bDock.announce()
+    run.expect(a.frame.minX == 100 && a.frame.maxY == 400, "A follows again when B shows, got \(a.frame)")
+
+    a.setFrame(NSRect(x: 0, y: 0, width: 300, height: 150), display: false)
+    aDock.snapNow()
+    run.expect(aDock.attachment == nil, "dragging A away detaches it")
+
+    a.setFrame(NSRect(x: 100, y: 255, width: 300, height: 150), display: false)
+    aDock.snapNow()
+    run.expect(aDock.attachment != nil, "A attaches again")
+    b.setFrame(NSRect(x: 100, y: 160, width: 300, height: 90), display: false)
+    bDock.snapNow()
+    run.expect(bDock.attachment?.side == .below, "B attaches below A, got \(String(describing: bDock.attachment))")
+    run.expect(aDock.attachment == nil, "A's attachment to B is cleared so they can't push each other")
+
+    // A window attached above the other that grows must grow upward, not into the other window.
+    b.setFrame(NSRect(x: 100, y: 100, width: 300, height: 100), display: false)
+    bDock.detach()
+    bDock.announce()
+    a.setFrame(NSRect(x: 100, y: 205, width: 300, height: 150), display: false)
+    aDock.snapNow()
+    run.expect(aDock.attachment?.side == .above, "A attaches above B, got \(String(describing: aDock.attachment))")
+    a.setFrame(NSRect(x: 100, y: 100, width: 300, height: 250), display: false)   // A grew downward (top fixed at 350)
+    aDock.ownSizeChanged()
+    run.expect(a.frame.minY == 200 && a.frame.height == 250, "A grows upward to stay above B, got \(a.frame)")
+
+    let before = a.frame
+    center.post(name: DockController.frameNotification, object: nil,
+                userInfo: ["app": "zzz", "frame": NSStringFromRect(.zero), "visible": true, "attachedToPeer": true])
+    run.expect(a.frame == before && aDock.attachment != nil, "messages from other apps are ignored")
+
+    let restored = DockController(panel: a, app: "a", peer: "b", center: center,
+                                  defaults: UserDefaults(suiteName: suites[1])!, screens: screens)
+    run.expect(restored.attachment == aDock.attachment, "the attachment is remembered across launches")
+
+    for dock in [aDock, bDock, restored] { dock.stop() }
+    for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
+}

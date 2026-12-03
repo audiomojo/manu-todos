@@ -10,7 +10,7 @@ func testReviewFixes(_ run: SelfTestRun) {
         let store = TodoStore(root: run.tempDir())
         let a = store.add(text: "a")!, b = store.add(text: "b")!
         _ = store.add(text: "c")
-        let controller = TodoWindowController(store: store)
+        let controller = TodoWindowController(store: store, dockCenter: NotificationCenter())
         store.onChange = { controller.refresh(today: store.today) }
         controller.panel.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         controller.panel.orderFrontRegardless()
@@ -28,7 +28,7 @@ func testReviewFixes(_ run: SelfTestRun) {
     do {
         let store = TodoStore(root: run.tempDir())
         let a = store.add(text: "a")!
-        let controller = TodoWindowController(store: store)
+        let controller = TodoWindowController(store: store, dockCenter: NotificationCenter())
         store.onChange = { controller.refresh(today: store.today) }
         var finish: (([Attachment]) -> Void)?
         weak var oldTile: TodoTileView?
@@ -68,7 +68,7 @@ func testReviewFixes(_ run: SelfTestRun) {
 
     // 3. The entry field's editor doesn't take drops, so they fall through to the window.
     do {
-        let controller = TodoWindowController(store: TodoStore(root: run.tempDir()))
+        let controller = TodoWindowController(store: TodoStore(root: run.tempDir()), dockCenter: NotificationCenter())
         let editor = controller.windowWillReturnFieldEditor(controller.panel, to: NSTextField()) as? NSTextView
         run.expect(editor != nil && editor!.registeredDraggedTypes.isEmpty, "field editor refuses drops")
     }
