@@ -37,3 +37,47 @@ func testSleep(_ run: SelfTestRun) {
     run.expect(movedOverdue == DayDate(year: 2026, month: 11, day: 22),
                "sleep counts from the due date, not today, got \(String(describing: movedOverdue))")
 }
+
+/// The moon button sits left of the due date and pushes the to-do by the Sleep For setting.
+@MainActor
+func testSleepButton(_ run: SelfTestRun) {
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let long = "Send the Q4 numbers to Acme and ask whether the revised forecast includes the December adjustments"
+    let todo = Todo(id: UUID(), text: long, due: today, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: today, calendar: .current) { _ in false }
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 316, height: 400))
+    tile.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(tile)
+    NSLayoutConstraint.activate([
+        tile.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        tile.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        tile.topAnchor.constraint(equalTo: host.topAnchor),
+    ])
+    for _ in 0..<3 { host.layoutSubtreeIfNeeded() }
+    let sleep = tile.sleepFrame, due = tile.dueFrame, text = tile.descriptionFrame
+    run.expect(sleep.width >= 12 && sleep.height >= 12, "sleep button is visible, got \(sleep)")
+    run.expect(sleep.maxX <= due.minX, "sleep button sits left of the due date, got \(sleep) \(due)")
+    run.expect(!sleep.intersects(text), "sleep button doesn't cover the description, got \(sleep) \(text)")
+    run.expect(text.width > 160, "description still gets most of the width, got \(text.width)")
+
+    tile.sleepDays = 3
+    run.expect(tile.sleepToolTip == "Sleep 3 days", "tooltip follows the setting, got \(String(describing: tile.sleepToolTip))")
+    var slept = 0
+    tile.onSleep = { slept += 1 }
+    tile.clickSleep()
+    run.expect(slept == 1, "clicking sleep reports it")
+
+    let store = TodoStore(root: run.tempDir())
+    let defaults = selfTestDefaults()
+    SleepSetting(defaults: defaults).days = 3
+    let controller = TodoWindowController(store: store, dockCenter: NotificationCenter(), defaults: defaults)
+    store.onChange = { controller.refresh(today: store.today) }
+    let item = store.add(text: "Call the bank", due: today)!
+    controller.refresh(today: store.today)
+    let shown = controller.tile(for: item.id)
+    run.expect(shown?.sleepToolTip == "Sleep 3 days", "window tiles use the saved setting")
+    shown?.clickSleep()
+    let moved = store.open.first { $0.id == item.id }?.due
+    run.expect(moved == DayDate(year: 2026, month: 12, day: 4), "sleep in the window moves the due date 3 days, got \(String(describing: moved))")
+}

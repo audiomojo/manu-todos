@@ -5,6 +5,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var onComplete: (() -> Void)?
     var onRename: ((String) -> Void)?
     var onChangeDue: ((DayDate) -> Void)?
+    var onSleep: (() -> Void)?
     var onDelete: (() -> Void)?
     var onOpenAttachment: ((Attachment) -> Bool)?
     var onRemoveAttachment: ((Attachment) -> Void)?
@@ -12,6 +13,8 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let textField = DoubleClickTextField(wrappingLabelWithString: "")
     private let dueButton = NSButton(title: "", target: nil, action: nil)
+    private let sleepButton = NSButton(image: NSImage(systemSymbolName: "moon.zzz", accessibilityDescription: "Sleep")!,
+                                       target: nil, action: nil)
     private let chips = NSStackView()
     private var urgencyColor: NSColor = .systemGreen
     private var todo: Todo?
@@ -46,7 +49,15 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         dueButton.setContentHuggingPriority(.required, for: .horizontal)
         dueButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let top = NSStackView(views: [checkbox, textField, dueButton])
+        sleepButton.isBordered = false
+        sleepButton.contentTintColor = .secondaryLabelColor
+        sleepButton.target = self
+        sleepButton.action = #selector(sleepTapped)
+        sleepButton.toolTip = sleepTooltip(days: sleepDays)
+        sleepButton.setContentHuggingPriority(.required, for: .horizontal)
+        sleepButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let top = NSStackView(views: [checkbox, textField, sleepButton, dueButton])
         top.alignment = .firstBaseline
         top.distribution = .fill
         top.spacing = 6
@@ -80,6 +91,15 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var descriptionFrame: NSRect { convert(textField.bounds, from: textField) }
     var dueFrame: NSRect { convert(dueButton.bounds, from: dueButton) }
     var checkboxFrame: NSRect { convert(checkbox.bounds, from: checkbox) }
+    var sleepFrame: NSRect { convert(sleepButton.bounds, from: sleepButton) }
+    var sleepToolTip: String? { sleepButton.toolTip }
+    /// Presses the sleep button (for the self-test).
+    func clickSleep() { sleepButton.performClick(nil) }
+
+    /// How many days the sleep button pushes the to-do; shown in its tooltip.
+    var sleepDays = SleepSetting.defaultDays {
+        didSet { sleepButton.toolTip = sleepTooltip(days: sleepDays) }
+    }
     var isEditingDescription: Bool { textField.currentEditor() != nil }
     /// Types `text` into the open editor and presses Return (for the self-test).
     func commitDescriptionEdit(_ text: String) {
@@ -146,6 +166,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
 
     @objc private func checked() { onComplete?() }
     @objc private func deleteTodo() { onDelete?() }
+    @objc private func sleepTapped() { onSleep?() }
 
     @objc private func showDatePicker() {
         guard let todo else { return }

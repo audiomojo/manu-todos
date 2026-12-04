@@ -145,6 +145,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         for todo in open {
             let tile = makeTile(for: todo.id)
             tiles[todo.id] = tile
+            tile.sleepDays = SleepSetting(defaults: defaults).days
             tile.show(todo, today: today, calendar: calendar) { attachment in
                 attachment.kind == .file ? FileLink.resolve(attachment, mount: false) == nil
                     : !FileManager.default.fileExists(atPath: store.url(for: attachment)?.path ?? "")
@@ -167,6 +168,10 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         tile.onRename = { [weak self] text in self?.store.setText(id, text) }
         tile.onChangeDue = { [weak self] due in self?.store.setDue(id, due) }
         tile.onDelete = { [weak self] in self?.store.delete(id) }
+        tile.onSleep = { [weak self] in
+            guard let self else { return }
+            self.store.sleep(id, days: SleepSetting(defaults: self.defaults).days)
+        }
         tile.onDrop = { [weak self] attachments in
             guard let self else { return }
             // The to-do may have been checked off or deleted while the files arrived.

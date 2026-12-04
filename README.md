@@ -17,6 +17,7 @@ Click the checklist icon in the menu bar to show or hide the window. Type a desc
 | Red | Past due |
 
 - Click the date on a tile ("Today", "Tomorrow", "Fri", "Dec 8") to pick a new one.
+- Click the moon next to the date to put a to-do off: it moves the due date 2 days later (counted from its current due date, so a long-overdue item can stay red). Change the number of days in **Sleep For ▸**.
 - Tiles are ordered by due date, overdue first.
 - Colors update by themselves at midnight, after the Mac wakes, and when the clock or time zone changes.
 
@@ -46,6 +47,7 @@ The icon shows how many to-dos are due today or overdue, in red if any are overd
 
 - **Done ▸** – everything you've checked off, newest first. Choose one to mark it not done; its tile comes back with its attachments. Done items are deleted for good after 30 days.
 - **Open at Login** – on by default after the first launch
+- **Sleep For ▸** – how many days the moon button puts a to-do off: 1, 2 (default), 3, 5 or 7
 - **Quit To Do List**
 
 ### Sticky windows
@@ -62,7 +64,7 @@ The two apps tell each other where their windows are with system notifications. 
 
 ### Things it remembers
 
-Everything survives quitting, restarts and reboots: to-dos, done items, attachments, and the window's position and width (its height fits the tiles).
+Everything survives quitting, restarts and reboots: to-dos, done items, attachments, the Sleep For setting, and the window's position and width (its height fits the tiles).
 
 Data lives in `~/Library/Application Support/TodoList/`:
 
@@ -121,6 +123,7 @@ Drag and drop and opening in Outlook can't be self-tested. After changes there, 
 | `AttachmentOpener.swift` | Opens emails in Outlook and everything else in its default app |
 | `TodoWindowController.swift`, `TodoTileView.swift`, `AttachmentChip.swift` | The window and its tiles |
 | `AppDelegate.swift`, `StatusMenu.swift`, `LoginItem.swift` | Menu bar icon, Done menu, day rollover, Open at Login |
+| `SleepSetting.swift` | The Sleep For setting and its menu |
 | `WindowDock.swift` | Sticky windows: snapping and following Alarm Timer (same file in both repos) |
 | `SelfTest*.swift` | The `--self-test` checks and `--snapshot` |
 | `icon/` | App icon and the script that draws it (`make-icon.sh`) |
