@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: TodoWindowController!
     private var midnightTimer: Timer?
     private var dayObservers: [NSObjectProtocol] = []
+    private let sleepSetting = SleepSetting()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The menu bar can run out of room and macOS hides the icon, so the window offers the same menu.
         windowController.contextMenu = { [unowned self] in self.makeAppMenu() }
         store.onChange = { [weak self] in self?.refresh() }
+        sleepSetting.onChange = { [weak self] in self?.refresh() }
 
         // Recolor when the day changes: at midnight, after sleep, or when the clock or time zone changes.
         let center = NSWorkspace.shared.notificationCenter
@@ -127,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.target = self
         login.state = LoginItem.isEnabled ? .on : .off
+        menu.addItem(withTitle: "Sleep For", action: nil, keyEquivalent: "").submenu = sleepSetting.menu()
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit To Do List", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
