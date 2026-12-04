@@ -13,6 +13,7 @@ func runSelfTest() -> Bool {
     testTileEditMenu(run)
     testTileEditShowsWholeText(run)
     testWindowGrowsWhileEditingTile(run)
+    testClickOutsideEndsEdit(run)
     testAppearanceColors(run)
     testTileShowsWholeDescription(run)
     testEntryFieldGrows(run)

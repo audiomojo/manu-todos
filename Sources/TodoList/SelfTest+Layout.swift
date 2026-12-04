@@ -308,3 +308,53 @@ func testWindowGrowsWhileEditingTile(_ run: SelfTestRun) {
     controller.panel.layoutIfNeeded()
     controller.panel.orderOut(nil)
 }
+
+/// Clicking anywhere else in the window (empty space, another tile) ends an edit and keeps the new text.
+@MainActor
+func testClickOutsideEndsEdit(_ run: SelfTestRun) {
+    let store = TodoStore(root: run.tempDir())
+    let controller = TodoWindowController(store: store, dockCenter: NotificationCenter(), defaults: selfTestDefaults())
+    store.onChange = { controller.refresh(today: store.today) }
+    let first = store.add(text: "First")!
+    let second = store.add(text: "Second")!
+    controller.refresh(today: store.today)
+    let panel = controller.panel
+    panel.orderFrontRegardless()
+    panel.makeKey()
+    panel.layoutIfNeeded()
+
+    // The test can't make the panel the active window (that would steal focus), and an inactive window
+    // swallows the first click, so hand the click to the view under it, as the active window does.
+    func click(at point: NSPoint) {
+        guard let content = panel.contentView,
+              let target = content.hitTest(content.superview?.convert(point, from: nil) ?? point),
+              let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                             windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                             clickCount: 1, pressure: 1) else { run.expect(false, "nothing under \(point)"); return }
+        target.mouseDown(with: event)
+    }
+    func edit(_ id: UUID, to text: String) -> TodoTileView? {
+        guard let tile = controller.tile(for: id) else { return nil }
+        tile.beginEditingDescription()
+        tile.typeIntoDescriptionEditor(text)
+        return tile
+    }
+
+    // Empty space: the window's bottom padding.
+    if let tile = edit(first.id, to: "First, renamed") {
+        click(at: NSPoint(x: 4, y: 4))
+
+        run.expect(!tile.isEditingDescription, "clicking empty window space ends the edit")
+        run.expect(store.open.first { $0.id == first.id }?.text == "First, renamed", "click-out keeps the new text")
+    } else { run.expect(false, "first tile shown") }
+
+    // Another tile's text.
+    if let tile = edit(first.id, to: "First, again"), let other = controller.tile(for: second.id) {
+        panel.layoutIfNeeded()
+        let point = other.convert(NSPoint(x: other.descriptionFrame.midX, y: other.descriptionFrame.midY), to: nil)
+        click(at: point)
+        run.expect(!tile.isEditingDescription, "clicking another tile ends the edit")
+        run.expect(store.open.first { $0.id == first.id }?.text == "First, again", "clicking another tile keeps the new text")
+    } else { run.expect(false, "both tiles shown") }
+    panel.orderOut(nil)
+}

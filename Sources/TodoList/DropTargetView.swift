@@ -31,6 +31,13 @@ class DropTargetView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu?() ?? super.menu(for: event) }
 
+    /// Clicks on the window's background or a tile land here (labels pass them up). Clicking away from a
+    /// description being edited ends the edit, which saves it, as in Finder or Notes.
+    override func mouseDown(with event: NSEvent) {
+        if let window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+        super.mouseDown(with: event)
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
     override func draggingExited(_ sender: NSDraggingInfo?) { isHighlighted = false }
