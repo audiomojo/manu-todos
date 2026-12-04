@@ -10,6 +10,7 @@ func runSelfTest() -> Bool {
     testAttachments(run)
     testTileLayout(run)
     testTileRename(run)
+    testTileEditMenu(run)
     testAppearanceColors(run)
     testTileShowsWholeDescription(run)
     testEntryFieldGrows(run)

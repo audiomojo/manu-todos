@@ -158,6 +158,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: #selector(editTodo), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Delete", action: #selector(deleteTodo), keyEquivalent: "").target = self
         return menu
     }
@@ -166,6 +167,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
 
     @objc private func checked() { onComplete?() }
     @objc private func deleteTodo() { onDelete?() }
+    @objc private func editTodo() { beginEditing() }
     @objc private func sleepTapped() { onSleep?() }
 
     @objc private func showDatePicker() {

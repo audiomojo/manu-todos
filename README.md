@@ -37,7 +37,7 @@ Drag onto a **tile** to attach to that to-do, or onto an **empty part of the win
 
 ### Editing and finishing
 
-- Double-click a description to rename it. Return saves, Escape cancels.
+- Double-click a description, or right-click the tile and choose **Edit**, to change its text. Return saves, Escape cancels.
 - Right-click a tile for **Delete**.
 - Tick the checkbox when it's done. The tile disappears.
 

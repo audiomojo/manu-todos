@@ -205,3 +205,35 @@ private final class ReturnCatcher: NSObject {
     var count = 0
     @objc func fired() { count += 1 }
 }
+
+/// Right-clicking a tile offers Edit (above Delete), which opens the description for editing like a double-click.
+@MainActor
+func testTileEditMenu(_ run: SelfTestRun) {
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let todo = Todo(id: UUID(), text: "Old name", due: today, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: today, calendar: .current) { _ in false }
+    var renamed: String?
+    tile.onRename = { renamed = $0 }
+    let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 316, height: 120),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    tile.frame = NSRect(x: 0, y: 0, width: 316, height: 120)
+    window.contentView = tile
+    window.layoutIfNeeded()
+    window.orderFrontRegardless()
+    window.makeKey()
+    let event = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    let menu = tile.menu(for: event)
+    let titles = menu?.items.map(\.title) ?? []
+    run.expect(titles == ["Edit", "Delete"], "tile menu offers Edit then Delete, got \(titles)")
+    if let edit = menu?.items.first(where: { $0.title == "Edit" }), let action = edit.action {
+        NSApp.sendAction(action, to: edit.target, from: edit)
+    }
+    run.expect(tile.isEditingDescription, "Edit opens the description for editing")
+    if tile.isEditingDescription {
+        tile.commitDescriptionEdit("New name")
+        run.expect(renamed == "New name", "an edit started from the menu saves, got \(renamed ?? "nil")")
+    }
+    window.orderOut(nil)
+}
