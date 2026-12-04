@@ -168,6 +168,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         tile.onRename = { [weak self] text in self?.store.setText(id, text) }
         tile.onChangeDue = { [weak self] due in self?.store.setDue(id, due) }
         tile.onDelete = { [weak self] in self?.store.delete(id) }
+        tile.onHeightChange = { [weak self] in self?.fitHeight() }
         tile.onSleep = { [weak self] in
             guard let self else { return }
             self.store.sleep(id, days: SleepSetting(defaults: self.defaults).days)

@@ -6,6 +6,8 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var onRename: ((String) -> Void)?
     var onChangeDue: ((DayDate) -> Void)?
     var onSleep: (() -> Void)?
+    /// The tile changed height while its description is being edited.
+    var onHeightChange: (() -> Void)?
     var onDelete: (() -> Void)?
     var onOpenAttachment: ((Attachment) -> Bool)?
     var onRemoveAttachment: ((Attachment) -> Void)?
@@ -39,6 +41,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         textField.font = .systemFont(ofSize: NSFont.systemFontSize + 1)
         textField.delegate = self
         textField.onDoubleClick = { [weak self] in self?.beginEditing() }
+        textField.onHeightChange = { [weak self] in self?.onHeightChange?() }
         textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         dueButton.isBordered = false
@@ -101,6 +104,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         didSet { sleepButton.toolTip = sleepTooltip(days: sleepDays) }
     }
     var isEditingDescription: Bool { textField.currentEditor() != nil }
+    var descriptionEditor: NSTextView? { textField.currentEditor() as? NSTextView }
     /// Types `text` into the open editor and presses Return (for the self-test).
     func commitDescriptionEdit(_ text: String) {
         textField.currentEditor()?.string = text
@@ -219,6 +223,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         textField.drawsBackground = true
         window?.makeFirstResponder(textField)
         textField.currentEditor()?.selectAll(nil)
+        textField.heightMayHaveChanged()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -241,6 +246,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
             onRename?(text)
         }
         isCancelling = false
+        textField.heightMayHaveChanged()
     }
 }
 
@@ -250,11 +256,35 @@ func datePickCloses(previous: Date, picked: Date, calendar: Calendar) -> Bool {
 }
 
 /// A label that reports double-clicks, for starting an inline edit.
+/// While editing it stays tall enough to show the whole text, growing as you type.
 final class DoubleClickTextField: NSTextField {
     var onDoubleClick: (() -> Void)?
+    /// Called when the box changes height while editing, so the window can refit.
+    var onHeightChange: (() -> Void)?
 
     override func mouseDown(with event: NSEvent) {
         if !isEditable, event.clickCount == 2 { onDoubleClick?(); return }
         super.mouseDown(with: event)
+    }
+
+    /// A label sizes itself from its own text, but while editing that text lives in the field editor,
+    /// so measure the editor's wrapped text instead.
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        guard let editor = currentEditor() as? NSTextView, let manager = editor.layoutManager,
+              let container = editor.textContainer else { return size }
+        manager.ensureLayout(for: container)
+        size.height = max(size.height, ceil(manager.usedRect(for: container).height + editor.textContainerInset.height * 2))
+        return size
+    }
+
+    func heightMayHaveChanged() {
+        invalidateIntrinsicContentSize()
+        onHeightChange?()
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        heightMayHaveChanged()
     }
 }

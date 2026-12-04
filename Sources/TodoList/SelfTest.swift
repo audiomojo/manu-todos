@@ -11,6 +11,8 @@ func runSelfTest() -> Bool {
     testTileLayout(run)
     testTileRename(run)
     testTileEditMenu(run)
+    testTileEditShowsWholeText(run)
+    testWindowGrowsWhileEditingTile(run)
     testAppearanceColors(run)
     testTileShowsWholeDescription(run)
     testEntryFieldGrows(run)

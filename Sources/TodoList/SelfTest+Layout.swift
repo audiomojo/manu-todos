@@ -237,3 +237,74 @@ func testTileEditMenu(_ run: SelfTestRun) {
     }
     window.orderOut(nil)
 }
+
+/// Editing a tile shows the whole description, wrapped over as many lines as it needs, and grows while typing.
+@MainActor
+func testTileEditShowsWholeText(_ run: SelfTestRun) {
+    let today = DayDate(year: 2026, month: 12, day: 1)
+    let long = "Send the Q4 numbers to Acme and ask whether the revised forecast includes the December adjustments " +
+               "and the January price change, then copy Dana on the reply"
+    let todo = Todo(id: UUID(), text: long, due: today, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: today, calendar: .current) { _ in false }
+    let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 316, height: 500),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 316, height: 500))
+    window.contentView = content
+    tile.translatesAutoresizingMaskIntoConstraints = false
+    content.addSubview(tile)
+    NSLayoutConstraint.activate([
+        tile.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+        tile.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        tile.topAnchor.constraint(equalTo: content.topAnchor),
+    ])
+    window.orderFrontRegardless()
+    window.makeKey()
+    for _ in 0..<3 { window.layoutIfNeeded() }
+    let idleText = tile.descriptionFrame
+
+    tile.beginEditingDescription()
+    for _ in 0..<3 { window.layoutIfNeeded() }
+    guard let editor = tile.descriptionEditor, let manager = editor.layoutManager, let container = editor.textContainer else {
+        run.expect(false, "editing opens an editor"); window.orderOut(nil); return
+    }
+    manager.ensureLayout(for: container)
+    let used = manager.usedRect(for: container)
+    let shown = tile.descriptionFrame
+    run.expect(used.width <= shown.width + 1, "edited text wraps instead of scrolling sideways, text \(used.width) vs box \(shown.width)")
+    run.expect(used.height > idleText.height * 0.6, "edited text spans several lines, got \(used.height)")
+    run.expect(shown.height + 1 >= used.height, "the whole description is visible while editing, box \(shown.height) vs text \(used.height)")
+
+    editor.insertText(" and book the follow-up meeting for the week after the holidays with everyone on the account",
+                      replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
+    for _ in 0..<3 { window.layoutIfNeeded() }
+    manager.ensureLayout(for: container)
+    let grown = manager.usedRect(for: container)
+    run.expect(grown.height > used.height, "typing more adds lines, got \(grown.height) vs \(used.height)")
+    run.expect(tile.descriptionFrame.height + 1 >= grown.height,
+               "the box grows with the text, box \(tile.descriptionFrame.height) vs text \(grown.height)")
+    window.orderOut(nil)
+}
+
+/// The window grows to fit a tile whose description is being edited, and shrinks back after.
+@MainActor
+func testWindowGrowsWhileEditingTile(_ run: SelfTestRun) {
+    let store = TodoStore(root: run.tempDir())
+    let controller = TodoWindowController(store: store, dockCenter: NotificationCenter(), defaults: selfTestDefaults())
+    store.onChange = { controller.refresh(today: store.today) }
+    let item = store.add(text: "Short")!
+    controller.refresh(today: store.today)
+    controller.panel.orderFrontRegardless()
+    controller.panel.layoutIfNeeded()
+    let before = controller.panel.frame.height
+    guard let tile = controller.tile(for: item.id) else { run.expect(false, "tile shown"); return }
+    tile.beginEditingDescription()
+    tile.descriptionEditor?.insertText(String(repeating: "Ask Dana for the signed contract and the invoice. ", count: 6),
+                                       replacementRange: NSRange(location: 0, length: 5))
+    controller.panel.layoutIfNeeded()
+    let editing = controller.panel.frame.height
+    run.expect(editing > before + 40, "the window grows while a long description is edited, \(before) → \(editing)")
+    controller.panel.makeFirstResponder(nil)
+    controller.panel.layoutIfNeeded()
+    controller.panel.orderOut(nil)
+}
