@@ -52,6 +52,7 @@ Drag onto a **tile** to attach to that to-do, or onto an **empty part of the win
 
 - Emails are saved as `.eml` copies and always opened with Outlook, even though Mail is the Mac's default for `.eml` files. Reply goes to the original sender in the same thread.
 - A linked file that's been deleted or moved to the Trash shows dimmed; clicking it beeps.
+- Apps, scripts, installers, archives and link files ask before opening (**Show in Finder**, **Open**, or **Cancel**), so a disguised email attachment can't run on one click. Saved copies are marked as downloaded, so macOS checks them too, and each chip shows the file's real icon.
 - The **×** on an attachment removes it (and deletes the app's saved copy, never your own files).
 
 ### Editing and finishing
