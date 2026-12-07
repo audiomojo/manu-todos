@@ -413,3 +413,23 @@ func testDailyOnChosenDays(_ run: SelfTestRun) {
     panel.setFrequency(.monthly)
     run.expect(!panel.showsDayToggles, "Monthly has no day toggles")
 }
+
+/// Back after the Mac was off: today's to-do and the upcoming one both appear right away, not the upcoming one at midnight.
+@MainActor
+func testCatchUpIncludesUpcoming(_ run: SelfTestRun) {
+    let cal = laCalendar
+    let dec7 = day(2026, 12, 7)
+    let clock = TestClock(cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12))!)
+    let store = TodoStore(root: run.tempDir(), now: { clock.now }, calendar: cal)
+    let first = store.add(text: "Inbox zero", due: dec7)!
+    let daily = RepeatRule(frequency: .daily, interval: 1, weekdays: [], dayMode: .day(7), month: 12, anchor: dec7)
+    let series = store.startSeries(from: first.id, rule: daily, leadDays: 3, end: .never)!
+    clock.advance(days: 14)   // Dec 21
+    store.makeDueRecurrences()
+    let dues = store.todos.filter { $0.seriesID == series.id && $0.id != first.id }.map(\.due).sorted()
+    run.expect(dues == [day(2026, 12, 8), day(2026, 12, 21), day(2026, 12, 22)],
+               "after time away: today's and the upcoming one appear at once, got \(dues)")
+    store.makeDueRecurrences()
+    let again = store.todos.filter { $0.seriesID == series.id }.count
+    run.expect(again == 4, "still one upcoming at a time, got \(again)")
+}

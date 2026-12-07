@@ -164,39 +164,43 @@ final class TodoStore {
         var finished: [UUID] = []
         for index in series.indices {
             var item = series[index]
-            // One upcoming at a time, by the schedule.
-            guard item.lastCreatedDue <= today else { continue }
-            guard var next = item.rule.nextOccurrence(after: item.lastCreatedDue, calendar: calendar) else {
-                finished.append(item.id); continue
-            }
-            func shows(_ day: DayDate) -> DayDate { day.adding(days: -item.leadDays, calendar: calendar) }
-            // Catch up past dates missed entirely, without making one for each.
-            while next < today, let after = item.rule.nextOccurrence(after: next, calendar: calendar),
-                  shows(after) <= today, !Self.isPastEnd(after, item) {
-                next = after
-            }
-            if Self.isPastEnd(next, item) { finished.append(item.id); continue }
-            guard shows(next) <= today else { continue }
+            // Usually one step. After the app was away, the step that catches up to today's to-do is followed
+            // by one more, so the upcoming one appears now instead of at midnight on its due date.
+            while true {
+                // One upcoming at a time, by the schedule.
+                guard item.lastCreatedDue <= today else { break }
+                guard var next = item.rule.nextOccurrence(after: item.lastCreatedDue, calendar: calendar) else {
+                    finished.append(item.id); break
+                }
+                func shows(_ day: DayDate) -> DayDate { day.adding(days: -item.leadDays, calendar: calendar) }
+                // Catch up past dates missed entirely, without making one for each.
+                while next < today, let after = item.rule.nextOccurrence(after: next, calendar: calendar),
+                      shows(after) <= today, !Self.isPastEnd(after, item) {
+                    next = after
+                }
+                if Self.isPastEnd(next, item) { finished.append(item.id); break }
+                guard shows(next) <= today else { break }
 
-            // An open to-do with the same text and date already there (left by an earlier series that was
-            // stopped and started again) joins the series instead of getting a twin.
-            let todoID: UUID
-            if let twin = todos.firstIndex(where: { $0.completedAt == nil && $0.due == next && $0.text == item.text
-                                                    && series(for: $0.id) == nil }) {
-                todos[twin].seriesID = item.id
-                todoID = todos[twin].id
-            } else {
-                let todo = Todo(id: UUID(), text: item.text, due: next, createdAt: now(), completedAt: nil,
-                                attachments: [], seriesID: item.id)
-                todos.append(todo)
-                todoID = todo.id
+                // An open to-do with the same text and date already there (left by an earlier series that was
+                // stopped and started again) joins the series instead of getting a twin.
+                let todoID: UUID
+                if let twin = todos.firstIndex(where: { $0.completedAt == nil && $0.due == next && $0.text == item.text
+                                                        && series(for: $0.id) == nil }) {
+                    todos[twin].seriesID = item.id
+                    todoID = todos[twin].id
+                } else {
+                    let todo = Todo(id: UUID(), text: item.text, due: next, createdAt: now(), completedAt: nil,
+                                    attachments: [], seriesID: item.id)
+                    todos.append(todo)
+                    todoID = todo.id
+                }
+                item.lastCreatedDue = next
+                item.createdCount += 1
+                item.todoIDs.append(todoID)
+                series[index] = item
+                didChange = true
+                if case .after(let count) = item.end, item.createdCount >= count { finished.append(item.id); break }
             }
-            item.lastCreatedDue = next
-            item.createdCount += 1
-            item.todoIDs.append(todoID)
-            series[index] = item
-            didChange = true
-            if case .after(let count) = item.end, item.createdCount >= count { finished.append(item.id) }
         }
         for id in finished {
             series.removeAll { $0.id == id }
