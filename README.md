@@ -27,7 +27,7 @@ Click the **↻** on a tile to make that to-do repeat, Outlook style:
 
 | Repeat | Options |
 | --- | --- |
-| Daily | Every N days |
+| Daily | Every N days, on the days of the week you pick (e.g. untick S and S for no weekend to-dos) |
 | Weekly | Every N weeks, on one or more weekdays |
 | Monthly | Every N months, on day D, or on the first/second/third/fourth/last weekday |
 | Yearly | On a month and day, or on e.g. the first Monday of September |

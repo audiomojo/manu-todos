@@ -374,3 +374,42 @@ func testRepeatReviewFixes(_ run: SelfTestRun) {
         run.expect(last > dec7, "Ends on defaults to a future date, got \(last)")
     } else { run.expect(false, "choosing Ends on sets an end date") }
 }
+
+/// Daily can skip days of the week, e.g. no to-dos on weekends.
+@MainActor
+func testDailyOnChosenDays(_ run: SelfTestRun) {
+    let cal = laCalendar
+    let fri = day(2026, 12, 11)
+    var weekdaysOnly = RepeatRule(frequency: .daily, interval: 1, weekdays: [], dayMode: .day(11), month: 12, anchor: fri)
+    weekdaysOnly.dailyDays = [2, 3, 4, 5, 6]
+    let next = weekdaysOnly.nextOccurrence(after: fri, calendar: cal)
+    run.expect(next == day(2026, 12, 14), "daily on weekdays skips the weekend, got \(String(describing: next))")
+    run.expect(weekdaysOnly.summary(calendar: cal) == "Repeats daily on weekdays", "summary, got \(weekdaysOnly.summary(calendar: cal))")
+    var monWedFri = weekdaysOnly
+    monWedFri.dailyDays = [2, 4, 6]
+    run.expect(monWedFri.summary(calendar: cal) == "Repeats daily on Monday, Wednesday and Friday",
+               "summary for some days, got \(monWedFri.summary(calendar: cal))")
+
+    // Old daily series (saved before this, with weekdays set but no dailyDays) still repeat every day.
+    let json = #"{"frequency":"daily","interval":1,"weekdays":[6],"dayMode":{"day":{"_0":11}},"month":12,"anchor":"2026-12-11"}"#
+    if let old = try? JSONDecoder().decode(RepeatRule.self, from: Data(json.utf8)) {
+        run.expect(old.nextOccurrence(after: fri, calendar: cal) == day(2026, 12, 12), "an older daily series still repeats every day")
+        run.expect(old.summary(calendar: cal) == "Repeats daily", "older daily summary, got \(old.summary(calendar: cal))")
+    } else { run.expect(false, "an older daily rule decodes") }
+
+    // In the panel: Daily shows the day toggles, all on; turning off the weekend saves weekdays only.
+    let panel = RepeatPanel(rule: .starting(on: fri, calendar: cal), leadDays: 0, end: .never, text: nil, calendar: cal, today: fri)
+    _ = panel.view
+    panel.setFrequency(.daily)
+    run.expect(panel.showsDayToggles && panel.dailyDays == Set(1...7), "Daily starts with every day on")
+    var saved: RepeatRule?
+    panel.onSave = { rule, _, _, _ in saved = rule }
+    panel.setDailyDays([2, 3, 4, 5, 6])
+    panel.save()
+    run.expect(saved?.frequency == .daily && saved?.dailyDays == [2, 3, 4, 5, 6], "Daily saves the chosen days, got \(String(describing: saved))")
+    panel.setFrequency(.weekly)
+    panel.save()
+    run.expect(saved?.weekdays == [6], "Weekly keeps its own day choice, got \(String(describing: saved?.weekdays))")
+    panel.setFrequency(.monthly)
+    run.expect(!panel.showsDayToggles, "Monthly has no day toggles")
+}

@@ -16,6 +16,8 @@ struct RepeatRule: Codable, Equatable {
     /// For yearly: 1…12.
     var month: Int
     var anchor: DayDate
+    /// For daily: the days of the week it lands on (1 = Sunday … 7 = Saturday); nil means every day.
+    var dailyDays: Set<Int>? = nil
 
     /// What the Repeat panel starts with for a to-do due on `due`: weekly, on that weekday.
     static func starting(on due: DayDate, calendar: Calendar) -> RepeatRule {
@@ -41,6 +43,7 @@ struct RepeatRule: Codable, Equatable {
         let date = day.date(in: calendar)
         switch frequency {
         case .daily:
+            if let days = dailyDays, !days.isEmpty, !days.contains(calendar.component(.weekday, from: date)) { return false }
             return Self.days(from: anchor, to: day, calendar: calendar) % step == 0
         case .weekly:
             let days = weekdays.isEmpty ? [calendar.component(.weekday, from: anchor.date(in: calendar))] : weekdays
@@ -98,7 +101,13 @@ struct RepeatRule: Codable, Equatable {
         func every(_ one: String, _ unit: String) -> String { step == 1 ? one : "every \(step) \(unit)" }
         switch frequency {
         case .daily:
-            return "Repeats " + every("daily", "days")
+            let base = "Repeats " + every("daily", "days")
+            guard let days = dailyDays, !days.isEmpty, days.count < 7 else { return base }
+            if days == [2, 3, 4, 5, 6] { return base + " on weekdays" }
+            if days == [1, 7] { return base + " on weekends" }
+            let firstWeekday = calendar.firstWeekday
+            let ordered = days.sorted { ($0 - firstWeekday + 7) % 7 < ($1 - firstWeekday + 7) % 7 }
+            return base + " on " + Self.list(ordered.map { weekdayNames[$0 - 1] })
         case .weekly:
             let firstWeekday = calendar.firstWeekday
             let ordered = weekdays.sorted { ($0 - firstWeekday + 7) % 7 < ($1 - firstWeekday + 7) % 7 }

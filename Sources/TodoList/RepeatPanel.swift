@@ -11,6 +11,9 @@ final class RepeatPanel: NSViewController {
     private(set) var frequency: RepeatRule.Frequency
     private(set) var interval: Int
     private(set) var weekdays: Set<Int>
+    /// Daily's days of the week; all seven means every day.
+    private(set) var dailyDays: Set<Int>
+    var showsDayToggles: Bool { frequency == .daily || frequency == .weekly }
     private(set) var leadDays: Int
     private(set) var end: SeriesEnd
     private var useWeekdayOfMonth: Bool
@@ -56,6 +59,7 @@ final class RepeatPanel: NSViewController {
         frequency = rule.frequency
         interval = max(1, rule.interval)
         weekdays = rule.weekdays.isEmpty ? [calendar.component(.weekday, from: rule.anchor.date(in: calendar))] : rule.weekdays
+        dailyDays = rule.dailyDays.flatMap { $0.isEmpty ? nil : $0 } ?? Set(1...7)
         self.leadDays = max(0, leadDays)
         self.end = end
         anchor = rule.anchor
@@ -181,8 +185,9 @@ final class RepeatPanel: NSViewController {
         intervalBox.value = interval
         let units = ["day", "week", "month", "year"]
         unitLabel.stringValue = interval == 1 ? units[index] : units[index] + "s"
-        for segment in 0..<7 { weekdayControl.setSelected(weekdays.contains(segment + 1), forSegment: segment) }
-        weeklyRow.isHidden = frequency != .weekly
+        let shownDays = frequency == .daily ? dailyDays : weekdays
+        for segment in 0..<7 { weekdayControl.setSelected(shownDays.contains(segment + 1), forSegment: segment) }
+        weeklyRow.isHidden = !showsDayToggles
         monthlyRows.isHidden = frequency != .monthly && frequency != .yearly
         let yearly = frequency == .yearly
         monthForDayPopup.isHidden = !yearly
@@ -219,7 +224,8 @@ final class RepeatPanel: NSViewController {
     }
 
     @objc private func weekdaysChanged() {
-        weekdays = Set((0..<7).filter { weekdayControl.isSelected(forSegment: $0) }.map { $0 + 1 })
+        let chosen = Set((0..<7).filter { weekdayControl.isSelected(forSegment: $0) }.map { $0 + 1 })
+        if frequency == .daily { dailyDays = chosen } else { weekdays = chosen }
     }
 
     @objc private func dayModeChanged(_ sender: NSButton) {
@@ -262,7 +268,8 @@ final class RepeatPanel: NSViewController {
     var rule: RepeatRule {
         RepeatRule(frequency: frequency, interval: interval,
                    weekdays: weekdays.isEmpty ? [calendar.component(.weekday, from: anchor.date(in: calendar))] : weekdays,
-                   dayMode: useWeekdayOfMonth ? .weekday(ordinal, weekday) : .day(dayNumber), month: month, anchor: anchor)
+                   dayMode: useWeekdayOfMonth ? .weekday(ordinal, weekday) : .day(dayNumber), month: month, anchor: anchor,
+                   dailyDays: frequency == .daily && !dailyDays.isEmpty && dailyDays.count < 7 ? dailyDays : nil)
     }
 
     func save() {
@@ -275,6 +282,7 @@ final class RepeatPanel: NSViewController {
     func setFrequency(_ value: RepeatRule.Frequency) { frequency = value; refresh() }
     func setInterval(_ value: Int) { interval = max(1, value); refresh() }
     func setWeekdays(_ value: Set<Int>) { weekdays = value; refresh() }
+    func setDailyDays(_ value: Set<Int>) { dailyDays = value; refresh() }
     func setLeadDays(_ value: Int) { leadDays = max(0, value); refresh() }
     func setEnd(_ value: SeriesEnd) { end = value; refresh() }
     /// Picks "Ends on" as if from the pop-up, keeping its default date.
