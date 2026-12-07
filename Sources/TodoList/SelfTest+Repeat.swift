@@ -215,3 +215,121 @@ func testSeriesStore(_ run: SelfTestRun) {
                    "an unreadable series.json is kept aside")
     }
 }
+
+/// The ↻ button: where it sits, its two looks, and the Repeat panel it opens.
+@MainActor
+func testRepeatButton(_ run: SelfTestRun) {
+    let cal = laCalendar
+    let wed = day(2026, 12, 9)
+    let long = "Send the Q4 numbers to Acme and ask whether the revised forecast includes the December adjustments"
+    let todo = Todo(id: UUID(), text: long, due: wed, createdAt: Date(), completedAt: nil, attachments: [])
+    let tile = TodoTileView()
+    tile.show(todo, today: wed, calendar: cal) { _ in false }
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 316, height: 400))
+    tile.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(tile)
+    NSLayoutConstraint.activate([
+        tile.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        tile.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        tile.topAnchor.constraint(equalTo: host.topAnchor),
+    ])
+    for _ in 0..<3 { host.layoutSubtreeIfNeeded() }
+    let repeatFrame = tile.repeatFrame, sleep = tile.sleepFrame, text = tile.descriptionFrame
+    run.expect(repeatFrame.width >= 12 && repeatFrame.maxX <= sleep.minX, "↻ sits left of the moon, got \(repeatFrame) \(sleep)")
+    run.expect(!repeatFrame.intersects(text), "↻ doesn't cover the description")
+    run.expect(text.width > 150, "description still gets most of the width, got \(text.width)")
+    run.expect(!tile.isRepeating && tile.repeatTint == .secondaryLabelColor, "a one-off to-do shows a faint ↻")
+    run.expect(tile.repeatToolTip == "Repeat…", "one-off tooltip, got \(String(describing: tile.repeatToolTip))")
+
+    var weekly = RepeatRule.starting(on: wed, calendar: cal)
+    weekly.interval = 3
+    tile.series = Series(id: UUID(), text: long, rule: weekly, leadDays: 2, end: .never, lastCreatedDue: wed,
+                         createdCount: 1, todoIDs: [todo.id])
+    run.expect(tile.isRepeating && tile.repeatTint == .controlAccentColor, "a to-do in a series shows an accent ↻")
+    run.expect(tile.repeatToolTip == weekly.summary(calendar: .current), "series tooltip describes the pattern, got \(String(describing: tile.repeatToolTip))")
+    tile.series = nil
+    run.expect(!tile.isRepeating, "back to faint when the series ends")
+    var asked = 0
+    tile.onRepeat = { asked += 1 }
+    tile.clickRepeat()
+    run.expect(asked == 1, "clicking ↻ reports it")
+
+    // The panel for a one-off to-do.
+    let fresh = RepeatPanel(rule: .starting(on: wed, calendar: cal), leadDays: 0, end: .never, text: nil, calendar: cal)
+    _ = fresh.view
+    run.expect(fresh.frequency == .weekly && fresh.interval == 1 && fresh.leadDays == 0 && fresh.weekdays == [4],
+               "a new repeat starts weekly on the to-do's weekday, got \(fresh.frequency) \(fresh.interval) \(fresh.weekdays)")
+    run.expect(!fresh.showsStop && !fresh.showsText, "no Stop or Text for a to-do that doesn't repeat yet")
+    var saved: (RepeatRule, Int, SeriesEnd, String?)?
+    fresh.onSave = { saved = ($0, $1, $2, $3) }
+    fresh.setInterval(3)
+    fresh.setLeadDays(2)
+    fresh.setEnd(.after(4))
+    fresh.save()
+    run.expect(saved?.0.frequency == .weekly && saved?.0.interval == 3 && saved?.0.weekdays == [4] && saved?.1 == 2
+               && saved?.2 == .after(4), "Save reports every 3 weeks on Wednesday, 2 days early, 4 times, got \(String(describing: saved))")
+    fresh.setFrequency(.monthly)
+    fresh.setMonthlyWeekday(.first, 4)
+    fresh.save()
+    run.expect(saved?.0.frequency == .monthly && saved?.0.dayMode == .weekday(.first, 4),
+               "monthly on the first Wednesday, got \(String(describing: saved?.0))")
+    fresh.setFrequency(.daily)
+    fresh.setInterval(1)
+    fresh.save()
+    run.expect(saved?.0.frequency == .daily && saved?.0.interval == 1, "daily, got \(String(describing: saved?.0))")
+
+    // The panel for a to-do already in a series.
+    let existing = RepeatPanel(rule: weekly, leadDays: 2, end: .on(day(2027, 3, 1)), text: "Timesheet", calendar: cal)
+    _ = existing.view
+    run.expect(existing.frequency == .weekly && existing.interval == 3 && existing.leadDays == 2 && existing.end == .on(day(2027, 3, 1)),
+               "shows the series' settings")
+    run.expect(existing.showsStop && existing.showsText && existing.text == "Timesheet", "Stop and Text for a series")
+    var stopped = 0
+    existing.onStop = { stopped += 1 }
+    existing.stop()
+    run.expect(stopped == 1, "Stop Repeating reports it")
+
+    // In the window: ↻, Save makes a series; Stop ends it.
+    let store = TodoStore(root: run.tempDir(), calendar: cal)
+    let controller = TodoWindowController(store: store, calendar: cal, dockCenter: NotificationCenter(), defaults: selfTestDefaults())
+    store.onChange = { controller.refresh(today: store.today) }
+    let item = store.add(text: "Timesheet")!
+    controller.refresh(today: store.today)
+    controller.tile(for: item.id)?.clickRepeat()
+    guard let panel = controller.repeatPanel else { run.expect(false, "↻ opens the Repeat panel"); return }
+    panel.setFrequency(.weekly)
+    panel.save()
+    run.expect(store.series(for: item.id) != nil, "Save makes the to-do repeat")
+    run.expect(controller.tile(for: item.id)?.isRepeating == true, "its tile shows the accent ↻")
+    controller.tile(for: item.id)?.clickRepeat()
+    controller.repeatPanel?.stop()
+    run.expect(store.series.isEmpty && controller.tile(for: item.id)?.isRepeating == false, "Stop Repeating ends it")
+    run.expect(store.open.count == 1, "and the to-do stays")
+}
+
+/// `TodoList --snapshot-repeat <file.png> [--dark]`: draws the Repeat panel for an existing series, monthly on the
+/// first Wednesday, so its layout can be checked without screen access.
+@MainActor
+func renderRepeatSnapshot(to path: String, dark: Bool) {
+    NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let rule = RepeatRule(frequency: CommandLine.arguments.contains("--yearly") ? .yearly : .monthly, interval: 1, weekdays: [4], dayMode: .weekday(.first, 4), month: 12,
+                          anchor: DayDate(year: 2026, month: 12, day: 2))
+    let panel = RepeatPanel(rule: rule, leadDays: 3, end: .after(12), text: "Pay the water bill", calendar: .current)
+    let view = panel.view
+    view.appearance = NSApp.appearance
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [], backing: .buffered, defer: false)
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    window.setContentSize(view.fittingSize)
+    view.layoutSubtreeIfNeeded()
+    let background = NSView(frame: view.bounds)
+    background.wantsLayer = true
+    background.appearance = NSApp.appearance
+    background.effectiveAppearance.performAsCurrentDrawingAppearance {
+        background.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
+    view.addSubview(background, positioned: .below, relativeTo: nil)
+    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}

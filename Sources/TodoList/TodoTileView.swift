@@ -6,6 +6,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var onRename: ((String) -> Void)?
     var onChangeDue: ((DayDate) -> Void)?
     var onSleep: (() -> Void)?
+    var onRepeat: (() -> Void)?
     /// The tile changed height while its description is being edited.
     var onHeightChange: (() -> Void)?
     var onDelete: (() -> Void)?
@@ -15,6 +16,9 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let textField = DoubleClickTextField(wrappingLabelWithString: "")
     private let dueButton = NSButton(title: "", target: nil, action: nil)
+    private let repeatButton = NSButton(image: NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
+                                                       accessibilityDescription: "Repeat")!, target: nil, action: nil)
+    private var repeatPopover: NSPopover?
     private let sleepButton = NSButton(image: NSImage(systemSymbolName: "moon.zzz", accessibilityDescription: "Sleep")!,
                                        target: nil, action: nil)
     private let chips = NSStackView()
@@ -60,7 +64,14 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
         sleepButton.setContentHuggingPriority(.required, for: .horizontal)
         sleepButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let top = NSStackView(views: [checkbox, textField, sleepButton, dueButton])
+        repeatButton.isBordered = false
+        repeatButton.target = self
+        repeatButton.action = #selector(repeatTapped)
+        repeatButton.setContentHuggingPriority(.required, for: .horizontal)
+        repeatButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        seriesChanged()
+
+        let top = NSStackView(views: [checkbox, textField, repeatButton, sleepButton, dueButton])
         top.alignment = .firstBaseline
         top.distribution = .fill
         top.spacing = 6
@@ -95,6 +106,39 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var dueFrame: NSRect { convert(dueButton.bounds, from: dueButton) }
     var checkboxFrame: NSRect { convert(checkbox.bounds, from: checkbox) }
     var sleepFrame: NSRect { convert(sleepButton.bounds, from: sleepButton) }
+    var repeatFrame: NSRect { convert(repeatButton.bounds, from: repeatButton) }
+    var repeatTint: NSColor? { repeatButton.contentTintColor }
+    var repeatToolTip: String? { repeatButton.toolTip }
+    /// Presses the ↻ button (for the self-test).
+    func clickRepeat() { repeatButton.performClick(nil) }
+
+    /// The series this to-do belongs to; the ↻ is faint for a one-off and accent-colored in a series.
+    var series: Series? {
+        didSet { seriesChanged() }
+    }
+    var isRepeating: Bool { series != nil }
+
+    private func seriesChanged() {
+        repeatButton.contentTintColor = isRepeating ? .controlAccentColor : .secondaryLabelColor
+        repeatButton.toolTip = series.map { $0.rule.summary(calendar: calendar) } ?? "Repeat…"
+    }
+
+    /// Shows the Repeat panel under the ↻ button.
+    func presentRepeatPanel(_ panel: RepeatPanel) {
+        repeatPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = panel
+        if window != nil, !repeatButton.bounds.isEmpty {
+            popover.show(relativeTo: repeatButton.bounds, of: repeatButton, preferredEdge: .maxY)
+        }
+        repeatPopover = popover
+    }
+
+    func closeRepeatPanel() {
+        repeatPopover?.close()
+        repeatPopover = nil
+    }
     var sleepToolTip: String? { sleepButton.toolTip }
     /// Presses the sleep button (for the self-test).
     func clickSleep() { sleepButton.performClick(nil) }
@@ -173,6 +217,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     @objc private func deleteTodo() { onDelete?() }
     @objc private func editTodo() { beginEditing() }
     @objc private func sleepTapped() { onSleep?() }
+    @objc private func repeatTapped() { onRepeat?() }
 
     @objc private func showDatePicker() {
         guard let todo else { return }

@@ -146,6 +146,7 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
             let tile = makeTile(for: todo.id)
             tiles[todo.id] = tile
             tile.sleepDays = SleepSetting(defaults: defaults).days
+            tile.series = store.series(for: todo.id)
             tile.show(todo, today: today, calendar: calendar) { attachment in
                 attachment.kind == .file ? FileLink.resolve(attachment, mount: false) == nil
                     : !FileManager.default.fileExists(atPath: store.url(for: attachment)?.path ?? "")
@@ -169,6 +170,10 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         tile.onChangeDue = { [weak self] due in self?.store.setDue(id, due) }
         tile.onDelete = { [weak self] in self?.store.delete(id) }
         tile.onHeightChange = { [weak self] in self?.fitHeight() }
+        tile.onRepeat = { [weak self, weak tile] in
+            guard let self, let tile else { return }
+            self.showRepeatPanel(for: id, on: tile)
+        }
         tile.onSleep = { [weak self] in
             guard let self else { return }
             self.store.sleep(id, days: SleepSetting(defaults: self.defaults).days)
@@ -188,6 +193,38 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
         }
         tile.onRemoveAttachment = { [weak self] attachment in self?.store.removeAttachment(attachment.id, from: id) }
         return tile
+    }
+
+    /// The open Repeat panel (the self-test drives it).
+    private(set) var repeatPanel: RepeatPanel?
+
+    private func showRepeatPanel(for id: UUID, on tile: TodoTileView) {
+        guard let todo = store.todos.first(where: { $0.id == id }) else { return }
+        let existing = store.series(for: id)
+        let panel = RepeatPanel(rule: existing?.rule ?? .starting(on: todo.due, calendar: calendar),
+                                leadDays: existing?.leadDays ?? 0, end: existing?.end ?? .never,
+                                text: existing?.text, calendar: calendar)
+        // Close first: saving rebuilds the tiles, which would leave the popover pointing at a removed tile.
+        let finish = { [weak self, weak tile] in
+            tile?.closeRepeatPanel()
+            self?.repeatPanel = nil
+        }
+        panel.onCancel = finish
+        panel.onSave = { [weak self] rule, lead, end, text in
+            finish()
+            guard let self else { return }
+            if let existing {
+                self.store.updateSeries(existing.id, text: text ?? existing.text, rule: rule, leadDays: lead, end: end)
+            } else {
+                self.store.startSeries(from: id, rule: rule, leadDays: lead, end: end)
+            }
+        }
+        panel.onStop = { [weak self] in
+            finish()
+            if let existing { self?.store.stopSeries(existing.id) }
+        }
+        repeatPanel = panel
+        tile.presentRepeatPanel(panel)
     }
 
     var tileCount: Int { tilesStack.arrangedSubviews.filter { $0 is TodoTileView }.count }

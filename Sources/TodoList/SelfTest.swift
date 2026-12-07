@@ -28,6 +28,7 @@ func runSelfTest() -> Bool {
     testSleepButton(run)
     testRepeatRule(run)
     testSeriesStore(run)
+    testRepeatButton(run)
     let after = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
     run.expect(after == realSettings, "the self-test left the app's saved window settings alone, got \(after) vs \(realSettings)")
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")

@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Purges old done items, redraws for today, and sets the next midnight wake-up.
     private func dayMayHaveChanged() {
+        store.makeDueRecurrences()
         store.purgeDone()
         refresh()
         midnightTimer?.invalidate()

@@ -21,6 +21,25 @@ Click the checklist icon in the menu bar to show or hide the window. Type a desc
 - Tiles are ordered by due date, overdue first.
 - Colors update by themselves at midnight, after the Mac wakes, and when the clock or time zone changes.
 
+### Repeating to-dos
+
+Click the **↻** on a tile to make that to-do repeat, Outlook style:
+
+| Repeat | Options |
+| --- | --- |
+| Daily | Every N days |
+| Weekly | Every N weeks, on one or more weekdays |
+| Monthly | Every N months, on day D, or on the first/second/third/fourth/last weekday |
+| Yearly | On a month and day, or on e.g. the first Monday of September |
+
+- **Show it X days before it's due** – the next to-do appears just after midnight that many days early (or when the Mac wakes).
+- **Ends** – never, on a date, or after N to-dos.
+- A series only ever has one upcoming to-do. Missed ones stay (red) until you check them off or delete them. After the Mac's been off for a while, you get the newest one, not one per missed day.
+- New to-dos copy the text, not attachments.
+- The ↻ is faint on a one-off to-do and in your accent color on one that repeats; hover it to see the pattern.
+- Click a repeating to-do's ↻ to change the pattern or the text for new ones, or **Stop Repeating**. To-dos already in the list stay as they are.
+- Renaming, re-dating or deleting one to-do only changes that one.
+
 ### Emails and files
 
 Drag onto a **tile** to attach to that to-do, or onto an **empty part of the window** to make a new to-do named after what you dropped.
@@ -71,6 +90,7 @@ Data lives in `~/Library/Application Support/TodoList/`:
 | Path | What's there |
 | --- | --- |
 | `todos.json` | All to-dos. If it's ever unreadable it's moved to `todos.json.bad` and the app starts empty |
+| `series.json` | Repeating series. Same safety: an unreadable one is moved to `series.json.bad` |
 | `emails/<id>/` | Saved emails |
 | `copies/<id>/` | Saved copies of dropped attachments |
 
@@ -91,6 +111,7 @@ You need the Swift toolchain (the Xcode Command Line Tools are enough).
 ```sh
 TodoList.app/Contents/MacOS/TodoList --self-test
 TodoList.app/Contents/MacOS/TodoList --snapshot window.png [--dark]   # draws the window with sample to-dos
+TodoList.app/Contents/MacOS/TodoList --snapshot-repeat repeat.png [--yearly] [--dark]   # draws the Repeat panel
 ```
 
 The self-test covers dates and colors, the to-do store and saving, email subjects, file links, sorting drops, and tile layout and renaming. `install.sh` runs it and stops if anything fails.
@@ -124,6 +145,7 @@ Drag and drop and opening in Outlook can't be self-tested. After changes there, 
 | `TodoWindowController.swift`, `TodoTileView.swift`, `AttachmentChip.swift` | The window and its tiles |
 | `AppDelegate.swift`, `StatusMenu.swift`, `LoginItem.swift` | Menu bar icon, Done menu, day rollover, Open at Login |
 | `SleepSetting.swift` | The Sleep For setting and its menu |
+| `RepeatRule.swift`, `Series.swift`, `RepeatPanel.swift` | Repeating to-dos: pattern math, series, the ↻ panel |
 | `WindowDock.swift` | Sticky windows: snapping and following Alarm Timer (same file in both repos) |
 | `SelfTest*.swift` | The `--self-test` checks and `--snapshot` |
 | `icon/` | App icon and the script that draws it (`make-icon.sh`) |
