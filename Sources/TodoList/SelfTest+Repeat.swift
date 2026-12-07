@@ -333,3 +333,44 @@ func renderRepeatSnapshot(to path: String, dark: Bool) {
     view.cacheDisplay(in: view.bounds, to: rep)
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
 }
+
+/// Review fixes: DST-at-midnight zones, re-enabling a series, and the "Ends on" default.
+@MainActor
+func testRepeatReviewFixes(_ run: SelfTestRun) {
+    // 1. In Santiago the spring-forward day (2026-09-06) starts at 01:00; counting must still be by whole days.
+    var santiago = Calendar(identifier: .gregorian)
+    santiago.timeZone = TimeZone(identifier: "America/Santiago")!
+    let every2 = RepeatRule(frequency: .daily, interval: 2, weekdays: [], dayMode: .day(6), month: 9, anchor: day(2026, 9, 6))
+    let d1 = every2.nextOccurrence(after: day(2026, 9, 6), calendar: santiago)
+    let d2 = d1.flatMap { every2.nextOccurrence(after: $0, calendar: santiago) }
+    run.expect(d1 == day(2026, 9, 8) && d2 == day(2026, 9, 10), "every 2 days across a midnight DST start, got \(String(describing: d1)) \(String(describing: d2))")
+    let fortnight = RepeatRule(frequency: .weekly, interval: 2, weekdays: [1], dayMode: .day(6), month: 9, anchor: day(2026, 9, 6))
+    let w1 = fortnight.nextOccurrence(after: day(2026, 9, 6), calendar: santiago)
+    run.expect(w1 == day(2026, 9, 20), "every 2 weeks across a midnight DST start, got \(String(describing: w1))")
+
+    // 2. Stop Repeating, then repeat again: no second copy of the upcoming to-do.
+    let cal = laCalendar
+    let dec7 = day(2026, 12, 7)
+    let clock = TestClock(cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12))!)
+    let store = TodoStore(root: run.tempDir(), now: { clock.now }, calendar: cal)
+    let first = store.add(text: "Journal", due: dec7)!
+    let daily = RepeatRule(frequency: .daily, interval: 1, weekdays: [], dayMode: .day(7), month: 12, anchor: dec7)
+    let series = store.startSeries(from: first.id, rule: daily, leadDays: 1, end: .never)!
+    store.stopSeries(series.id)
+    let again = store.startSeries(from: first.id, rule: daily, leadDays: 1, end: .never)
+    let dues = store.todos.filter { $0.text == "Journal" }.map(\.due).sorted()
+    run.expect(dues == [dec7, day(2026, 12, 8)], "re-enabling a series doesn't duplicate the upcoming to-do, got \(dues)")
+    if let again {
+        let linked = store.todos.filter { $0.text == "Journal" }.allSatisfy { store.series(for: $0.id)?.id == again.id }
+        run.expect(linked, "the existing upcoming to-do joins the new series")
+    }
+
+    // 4. "Ends on" for an old series defaults to a date ahead of today, not one already past.
+    let old = RepeatRule(frequency: .weekly, interval: 1, weekdays: [2], dayMode: .day(1), month: 1, anchor: day(2026, 1, 5))
+    let panel = RepeatPanel(rule: old, leadDays: 0, end: .never, text: "Old", calendar: cal, today: dec7)
+    _ = panel.view
+    panel.chooseEndsOn()
+    if case .on(let last) = panel.end {
+        run.expect(last > dec7, "Ends on defaults to a future date, got \(last)")
+    } else { run.expect(false, "choosing Ends on sets an end date") }
+}

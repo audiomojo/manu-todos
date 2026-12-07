@@ -178,12 +178,22 @@ final class TodoStore {
             if Self.isPastEnd(next, item) { finished.append(item.id); continue }
             guard shows(next) <= today else { continue }
 
-            let todo = Todo(id: UUID(), text: item.text, due: next, createdAt: now(), completedAt: nil,
-                            attachments: [], seriesID: item.id)
-            todos.append(todo)
+            // An open to-do with the same text and date already there (left by an earlier series that was
+            // stopped and started again) joins the series instead of getting a twin.
+            let todoID: UUID
+            if let twin = todos.firstIndex(where: { $0.completedAt == nil && $0.due == next && $0.text == item.text
+                                                    && series(for: $0.id) == nil }) {
+                todos[twin].seriesID = item.id
+                todoID = todos[twin].id
+            } else {
+                let todo = Todo(id: UUID(), text: item.text, due: next, createdAt: now(), completedAt: nil,
+                                attachments: [], seriesID: item.id)
+                todos.append(todo)
+                todoID = todo.id
+            }
             item.lastCreatedDue = next
             item.createdCount += 1
-            item.todoIDs.append(todo.id)
+            item.todoIDs.append(todoID)
             series[index] = item
             didChange = true
             if case .after(let count) = item.end, item.createdCount >= count { finished.append(item.id) }

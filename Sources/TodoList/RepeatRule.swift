@@ -66,13 +66,23 @@ struct RepeatRule: Codable, Equatable {
         }
     }
 
+    /// Whole days between two dates, counted on the dates alone. Counting between local midnights goes wrong
+    /// where daylight saving starts at midnight (the day then starts at 01:00, e.g. America/Santiago).
     private static func days(from a: DayDate, to b: DayDate, calendar: Calendar) -> Int {
-        calendar.dateComponents([.day], from: a.date(in: calendar), to: b.date(in: calendar)).day ?? 0
+        serial(b) - serial(a)
     }
 
+    private static func serial(_ day: DayDate) -> Int {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let date = utc.date(from: DateComponents(year: day.year, month: day.month, day: day.day))!
+        return Int((date.timeIntervalSince1970 / 86_400).rounded())
+    }
+
+    /// The first day of `day`'s week, by the calendar's first weekday.
     private static func weekStart(_ day: DayDate, _ calendar: Calendar) -> DayDate {
-        let start = calendar.dateInterval(of: .weekOfYear, for: day.date(in: calendar))?.start ?? day.date(in: calendar)
-        return DayDate(date: start, calendar: calendar)
+        let weekday = calendar.component(.weekday, from: day.date(in: calendar))
+        return day.adding(days: -((weekday - calendar.firstWeekday + 7) % 7), calendar: calendar)
     }
 
     private static func daysInMonth(_ day: DayDate, _ calendar: Calendar) -> Int {

@@ -49,7 +49,10 @@ final class RepeatPanel: NSViewController {
     private var weeklyRow: NSView!
     private var monthlyRows: NSView!
 
-    init(rule: RepeatRule, leadDays: Int, end: SeriesEnd, text: String?, calendar: Calendar) {
+    private let today: DayDate
+
+    init(rule: RepeatRule, leadDays: Int, end: SeriesEnd, text: String?, calendar: Calendar, today: DayDate? = nil) {
+        self.today = today ?? DayDate.today(calendar: calendar)
         frequency = rule.frequency
         interval = max(1, rule.interval)
         weekdays = rule.weekdays.isEmpty ? [calendar.component(.weekday, from: rule.anchor.date(in: calendar))] : rule.weekdays
@@ -236,7 +239,8 @@ final class RepeatPanel: NSViewController {
     @objc private func endChanged() {
         switch endPopup.indexOfSelectedItem {
         case 1:
-            if case .on = end {} else { end = .on(anchor.adding(days: 90, calendar: calendar)) }
+            // Counted from today: an old series' start can be months back, and a past end date ends it at once.
+            if case .on = end {} else { end = .on(today.adding(days: 90, calendar: calendar)) }
         case 2:
             if case .after = end {} else { end = .after(10) }
         default:
@@ -273,6 +277,8 @@ final class RepeatPanel: NSViewController {
     func setWeekdays(_ value: Set<Int>) { weekdays = value; refresh() }
     func setLeadDays(_ value: Int) { leadDays = max(0, value); refresh() }
     func setEnd(_ value: SeriesEnd) { end = value; refresh() }
+    /// Picks "Ends on" as if from the pop-up, keeping its default date.
+    func chooseEndsOn() { endPopup.selectItem(at: 1); endChanged() }
     func setMonthlyWeekday(_ o: RepeatRule.Ordinal, _ w: Int) { useWeekdayOfMonth = true; ordinal = o; weekday = w; refresh() }
 }
 
