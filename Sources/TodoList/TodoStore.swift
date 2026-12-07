@@ -5,12 +5,15 @@ import Foundation
 @MainActor
 final class TodoStore {
     private(set) var todos: [Todo] = []
+    /// Repeating series, saved to `<root>/series.json`.
+    private(set) var series: [Series] = []
     var onChange: (() -> Void)?
 
     let root: URL
     private let now: () -> Date
     private let calendar: Calendar
     private var file: URL { root.appendingPathComponent("todos.json") }
+    private var seriesFile: URL { root.appendingPathComponent("series.json") }
 
     /// The real data folder: ~/Library/Application Support/TodoList.
     nonisolated static var defaultRoot: URL {
@@ -104,6 +107,103 @@ final class TodoStore {
         changed()
     }
 
+    // MARK: Repeating
+
+    /// The series a to-do belongs to, by its own link or the series' list (an older build may drop the former).
+    func series(for todoID: UUID) -> Series? {
+        let seriesID = todos.first { $0.id == todoID }?.seriesID
+        return series.first { $0.id == seriesID || $0.todoIDs.contains(todoID) }
+    }
+
+    /// Makes a to-do the first of a new series. Its due date stays as it is; the pattern applies from the next one.
+    @discardableResult
+    func startSeries(from todoID: UUID, rule: RepeatRule, leadDays: Int, end: SeriesEnd) -> Series? {
+        guard let todo = todos.first(where: { $0.id == todoID }) else { return nil }
+        if let existing = series(for: todoID) { stopSeries(existing.id) }
+        var rule = rule
+        rule.anchor = todo.due
+        let new = Series(id: UUID(), text: todo.text, rule: rule, leadDays: max(0, leadDays), end: end,
+                         lastCreatedDue: todo.due, createdCount: 1, todoIDs: [todoID])
+        series.append(new)
+        update(todoID) { $0.seriesID = new.id }
+        makeDueRecurrences()
+        return series.first { $0.id == new.id }
+    }
+
+    /// Changes a series. A new pattern counts from the latest to-do; "after N times" keeps counting.
+    /// To-dos already in the list aren't changed.
+    func updateSeries(_ id: UUID, text: String, rule: RepeatRule, leadDays: Int, end: SeriesEnd) {
+        guard let index = series.firstIndex(where: { $0.id == id }) else { return }
+        var rule = rule
+        let old = series[index].rule
+        var sameAnchor = rule
+        sameAnchor.anchor = old.anchor
+        rule.anchor = sameAnchor == old ? old.anchor : series[index].lastCreatedDue
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { series[index].text = trimmed }
+        series[index].rule = rule
+        series[index].leadDays = max(0, leadDays)
+        series[index].end = end
+        changed()
+        makeDueRecurrences()
+    }
+
+    /// Ends a series. Its to-dos stay, as ordinary ones.
+    func stopSeries(_ id: UUID) {
+        series.removeAll { $0.id == id }
+        for index in todos.indices where todos[index].seriesID == id { todos[index].seriesID = nil }
+        changed()
+    }
+
+    /// Adds each series' next to-do once its show date (due date minus lead days) has arrived.
+    /// One upcoming to-do per series at a time; missed ones stay. After the app was away past due dates,
+    /// only the newest one due to show is made, not one per missed date.
+    func makeDueRecurrences() {
+        let today = self.today
+        var didChange = false
+        var finished: [UUID] = []
+        for index in series.indices {
+            var item = series[index]
+            // One upcoming at a time, by the schedule.
+            guard item.lastCreatedDue <= today else { continue }
+            guard var next = item.rule.nextOccurrence(after: item.lastCreatedDue, calendar: calendar) else {
+                finished.append(item.id); continue
+            }
+            func shows(_ day: DayDate) -> DayDate { day.adding(days: -item.leadDays, calendar: calendar) }
+            // Catch up past dates missed entirely, without making one for each.
+            while next < today, let after = item.rule.nextOccurrence(after: next, calendar: calendar),
+                  shows(after) <= today, !Self.isPastEnd(after, item) {
+                next = after
+            }
+            if Self.isPastEnd(next, item) { finished.append(item.id); continue }
+            guard shows(next) <= today else { continue }
+
+            let todo = Todo(id: UUID(), text: item.text, due: next, createdAt: now(), completedAt: nil,
+                            attachments: [], seriesID: item.id)
+            todos.append(todo)
+            item.lastCreatedDue = next
+            item.createdCount += 1
+            item.todoIDs.append(todo.id)
+            series[index] = item
+            didChange = true
+            if case .after(let count) = item.end, item.createdCount >= count { finished.append(item.id) }
+        }
+        for id in finished {
+            series.removeAll { $0.id == id }
+            for index in todos.indices where todos[index].seriesID == id { todos[index].seriesID = nil }
+            didChange = true
+        }
+        if didChange { changed() }
+    }
+
+    private static func isPastEnd(_ day: DayDate, _ series: Series) -> Bool {
+        switch series.end {
+        case .never: false
+        case .on(let last): day > last
+        case .after(let count): series.createdCount >= count
+        }
+    }
+
     // MARK: Files
 
     /// Deletes staging folders and saved emails/copies no to-do refers to (left by a quit mid-drop, say).
@@ -153,27 +253,35 @@ final class TodoStore {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        todos = Self.read([Todo].self, from: file) ?? []
+        series = Self.read([Series].self, from: seriesFile) ?? []
+    }
+
+    /// Decodes a saved file. An unreadable one is moved aside (never over an older one) rather than overwritten.
+    private static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
-            todos = try Self.decoder.decode([Todo].self, from: Data(contentsOf: file))
+            return try decoder.decode(type, from: Data(contentsOf: url))
         } catch {
-            // Keep the unreadable file instead of overwriting it on the next save, and never replace an older one.
-            var bad = root.appendingPathComponent("todos.json.bad")
+            let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+            var bad = folder.appendingPathComponent("\(name).bad")
             var number = 2
             while FileManager.default.fileExists(atPath: bad.path) {
-                bad = root.appendingPathComponent("todos.json.bad-\(number)")
+                bad = folder.appendingPathComponent("\(name).bad-\(number)")
                 number += 1
             }
-            try? FileManager.default.moveItem(at: file, to: bad)
-            NSLog("To Do List: couldn't read todos.json (\(error)); moved it to \(bad.lastPathComponent)")
+            try? FileManager.default.moveItem(at: url, to: bad)
+            NSLog("To Do List: couldn't read \(name) (\(error)); moved it to \(bad.lastPathComponent)")
+            return nil
         }
     }
 
     private func save() {
         do {
             try Self.encoder.encode(todos).write(to: file, options: .atomic)
+            try Self.encoder.encode(series).write(to: seriesFile, options: .atomic)
         } catch {
-            NSLog("To Do List: couldn't save todos.json: \(error)")
+            NSLog("To Do List: couldn't save: \(error)")
         }
     }
 

@@ -22,4 +22,6 @@ struct Todo: Codable, Identifiable, Equatable {
     let createdAt: Date
     var completedAt: Date?
     var attachments: [Attachment]
+    /// The repeating series this to-do belongs to, if any.
+    var seriesID: UUID? = nil
 }
