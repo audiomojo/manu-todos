@@ -147,6 +147,13 @@ final class TodoWindowController: NSObject, NSWindowDelegate {
             tiles[todo.id] = tile
             tile.sleepDays = SleepSetting(defaults: defaults).days
             tile.series = store.series(for: todo.id)
+            tile.iconFor = { [store] attachment in
+                let path = attachment.kind == .file ? attachment.lastPath : store.url(for: attachment)?.path
+                guard let path, FileManager.default.fileExists(atPath: path),
+                      let icon = NSWorkspace.shared.icon(forFile: path).copy() as? NSImage else { return nil }
+                icon.size = NSSize(width: 16, height: 16)
+                return icon
+            }
             tile.show(todo, today: today, calendar: calendar) { attachment in
                 attachment.kind == .file ? FileLink.resolve(attachment, mount: false) == nil
                     : !FileManager.default.fileExists(atPath: store.url(for: attachment)?.path ?? "")

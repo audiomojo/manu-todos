@@ -7,6 +7,8 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var onChangeDue: ((DayDate) -> Void)?
     var onSleep: (() -> Void)?
     var onRepeat: (() -> Void)?
+    /// The file's own icon for a chip, if it can be found.
+    var iconFor: ((Attachment) -> NSImage?)?
     /// The tile changed height while its description is being edited.
     var onHeightChange: (() -> Void)?
     var onDelete: (() -> Void)?
@@ -106,6 +108,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
     var dueFrame: NSRect { convert(dueButton.bounds, from: dueButton) }
     var checkboxFrame: NSRect { convert(checkbox.bounds, from: checkbox) }
     var sleepFrame: NSRect { convert(sleepButton.bounds, from: sleepButton) }
+    var chipIcons: [NSImage?] { chips.arrangedSubviews.compactMap { ($0 as? AttachmentChip)?.shownIcon } }
     var repeatFrame: NSRect { convert(repeatButton.bounds, from: repeatButton) }
     var repeatTint: NSColor? { repeatButton.contentTintColor }
     var repeatToolTip: String? { repeatButton.toolTip }
@@ -172,7 +175,7 @@ final class TodoTileView: DropTargetView, NSTextFieldDelegate {
 
         chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for attachment in todo.attachments {
-            let chip = AttachmentChip(attachment: attachment, isMissing: isMissing(attachment))
+            let chip = AttachmentChip(attachment: attachment, isMissing: isMissing(attachment), icon: iconFor?(attachment))
             chip.onOpen = { [weak self] in self?.onOpenAttachment?(attachment) ?? false }
             chip.onRemove = { [weak self] in self?.onRemoveAttachment?(attachment) }
             chips.addArrangedSubview(chip)

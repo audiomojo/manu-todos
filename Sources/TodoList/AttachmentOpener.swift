@@ -5,6 +5,39 @@ import AppKit
 enum AttachmentOpener {
     static let outlookBundleID = "com.microsoft.Outlook"
 
+    enum RiskyChoice { case showInFinder, open, cancel }
+    /// Seams for the self-test; the app uses the real ones.
+    static var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    static var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    static var confirmRisky: (URL) -> RiskyChoice = askBeforeOpening
+
+    /// Apps, scripts, installers and the like ask first, so a disguised email attachment can't run on one click.
+    private static func openChecked(_ url: URL) -> Bool {
+        guard AttachmentSafety.isRisky(url) else { return openURL(url) }
+        switch confirmRisky(url) {
+        case .open: return openURL(url)
+        case .showInFinder: reveal(url); return true
+        case .cancel: return true
+        }
+    }
+
+    private static func askBeforeOpening(_ url: URL) -> RiskyChoice {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Open “\(AttachmentSafety.displayName(url.lastPathComponent))”?"
+        alert.informativeText = "This is an app, script, installer, archive or link file. Opening it can run code on your Mac. "
+            + "Only open it if you trust where it came from."
+        alert.icon = NSWorkspace.shared.icon(forFile: url.path)
+        alert.addButton(withTitle: "Show in Finder")
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .showInFinder
+        case .alertSecondButtonReturn: return .open
+        default: return .cancel
+        }
+    }
+
     /// Emails, and any .eml linked from Finder: Mail is the Mac's default for .eml but can't reply as the user.
     static func opensInOutlook(_ attachment: Attachment) -> Bool {
         attachment.kind == .email
@@ -29,7 +62,7 @@ enum AttachmentOpener {
             return true
         case .savedCopy:
             guard let url = store.url(for: attachment), FileManager.default.fileExists(atPath: url.path) else { return false }
-            return NSWorkspace.shared.open(url)
+            return openChecked(url)
         case .file:
             guard let (url, refreshed) = FileLink.resolve(attachment) else { return false }
             if refreshed != nil || attachment.lastPath != url.path {
@@ -40,7 +73,7 @@ enum AttachmentOpener {
                 store.updateAttachment(updated, in: todoID)
             }
             if opensInOutlook(updatedTitle(attachment, url)) { openInOutlook(url); return true }
-            return NSWorkspace.shared.open(url)
+            return openChecked(url)
         }
     }
 

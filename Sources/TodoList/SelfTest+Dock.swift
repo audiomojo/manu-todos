@@ -185,3 +185,38 @@ func testDockController(_ run: SelfTestRun) {
     for dock in [aDock, bDock, restored, cDock, dDock] { dock.stop() }
     for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
 }
+
+/// Any local program can post the window messages: impossible frames or offsets are ignored, never crash.
+@MainActor
+func testDockRejectsBadFrames(_ run: SelfTestRun) {
+    run.expect(DockAttachment(string: "above:nan") == nil && DockAttachment(string: "below:inf") == nil,
+               "a saved attachment with a non-number offset is ignored")
+    run.expect(!WindowDock.isSane(NSRect(x: 0, y: 0, width: -CGFloat.infinity, height: -CGFloat.infinity)), "infinite frames are rejected")
+    run.expect(!WindowDock.isSane(NSRect(x: CGFloat.nan, y: 0, width: 10, height: 10)), "NaN frames are rejected")
+    run.expect(!WindowDock.isSane(NSRect(x: 0, y: 0, width: 0, height: 100)), "empty frames are rejected")
+    run.expect(!WindowDock.isSane(NSRect(x: 1e9, y: 0, width: 100, height: 100)), "absurdly far frames are rejected")
+    run.expect(WindowDock.isSane(NSRect(x: -3360, y: 0, width: 320, height: 400)), "a real frame on a left display is fine")
+
+    let center = NotificationCenter()
+    let screens = { [NSRect(x: 0, y: 0, width: 1000, height: 800)] }
+    let suite = "DockTest-\(UUID().uuidString)"
+    let window = NSWindow(contentRect: NSRect(x: 100, y: 500, width: 300, height: 150), styleMask: [.borderless],
+                          backing: .buffered, defer: true)
+    window.setFrame(NSRect(x: 100, y: 500, width: 300, height: 150), display: false)
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.set(DockAttachment(side: .above, offset: 0).stringValue, forKey: "dockAttachment")
+    let dock = DockController(panel: window, app: "a", peer: "b", center: center, defaults: defaults, screens: screens)
+    dock.isShowing = { true }
+    dock.mainScreen = { screens()[0] }
+    dock.peerIsRunning = { true }
+    dock.place = { window.setFrame($0, display: false) }
+    dock.start()
+    let before = window.frame
+    for frame in ["{{0,0},{-inf,-inf}}", "{{nan,0},{300,200}}", "{{0,0},{1e300,1e300}}", "garbage"] {
+        center.post(name: DockController.frameNotification, object: nil,
+                    userInfo: ["app": "b", "frame": frame, "visible": true])
+    }
+    run.expect(window.frame == before, "impossible frames from another program don't move the window, got \(window.frame)")
+    dock.stop()
+    UserDefaults().removePersistentDomain(forName: suite)
+}

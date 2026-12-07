@@ -71,15 +71,23 @@ enum DropReceiver {
             lock.unlock()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    completion(files.compactMap { file(at: $0, store: store) })
+                    completion(files.compactMap { keep($0, stagingFolders: folders, store: store) })
                     folders.forEach { try? FileManager.default.removeItem(at: $0) }
                 }
             }
         }
     }
 
-    /// Moves a received file from staging into `emails/` or `copies/` and describes it.
-    private static func file(at staged: URL, store: TodoStore) -> Attachment? {
+    /// Moves a received file from staging into `emails/` or `copies/` and describes it. Only a real file or folder
+    /// sitting directly in one of this drop's staging folders is taken; a drag source can't point it elsewhere.
+    static func keep(_ staged: URL, stagingFolders: [URL], store: TodoStore) -> Attachment? {
+        let parent = staged.deletingLastPathComponent().resolvingSymlinksInPath().path
+        guard stagingFolders.contains(where: { $0.resolvingSymlinksInPath().path == parent }),
+              (try? staged.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,
+              FileManager.default.fileExists(atPath: staged.path) else {
+            NSLog("To Do List: ignored a dropped file outside staging: \(staged.lastPathComponent)")
+            return nil
+        }
         let kind = DropClassifier.kind(forPromisedFileName: staged.lastPathComponent)
         let folder = store.newStorageFolder(kind == .email ? .email : .savedCopy)
         let destination = folder.appendingPathComponent(staged.lastPathComponent)
@@ -90,6 +98,7 @@ enum DropReceiver {
             NSLog("To Do List: couldn't keep dropped file: \(error)")
             return nil
         }
+        AttachmentSafety.markDownloaded(destination)
         let relative = "\(folder.deletingLastPathComponent().lastPathComponent)/\(folder.lastPathComponent)/\(destination.lastPathComponent)"
         switch kind {
         case .email:

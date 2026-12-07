@@ -10,7 +10,8 @@ final class AttachmentChip: NSView {
     private let titleButton = NSButton(title: "", target: nil, action: nil)
     private let removeButton = NSButton(title: "", target: nil, action: nil)
 
-    init(attachment: Attachment, isMissing: Bool) {
+    /// `icon`: the file's own icon (16pt), so an app or script looks like one; emails keep the envelope.
+    init(attachment: Attachment, isMissing: Bool, icon: NSImage? = nil) {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 5
@@ -18,14 +19,15 @@ final class AttachmentChip: NSView {
 
         let symbol = attachment.kind == .email ? "envelope" : "doc"
         titleButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: attachment.kind == .email ? "Email" : "File")
+        if attachment.kind != .email, let icon { titleButton.image = icon }
         titleButton.imagePosition = .imageLeading
-        titleButton.title = attachment.title
+        titleButton.title = AttachmentSafety.displayName(attachment.title)
         titleButton.isBordered = false
         titleButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         titleButton.lineBreakMode = .byTruncatingMiddle
         titleButton.target = self
         titleButton.action = #selector(open)
-        titleButton.toolTip = isMissing ? "File not found" : attachment.title
+        titleButton.toolTip = isMissing ? "File not found" : AttachmentSafety.displayName(attachment.title)
         titleButton.alphaValue = isMissing ? 0.4 : 1
         titleButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -60,6 +62,10 @@ final class AttachmentChip: NSView {
         super.viewDidChangeEffectiveAppearance()
         updateColors()
     }
+
+    /// The name as shown (for the self-test).
+    var shownTitle: String { titleButton.title }
+    var shownIcon: NSImage? { titleButton.image }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 

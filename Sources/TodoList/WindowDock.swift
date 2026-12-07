@@ -19,7 +19,8 @@ struct DockAttachment: Equatable {
 
     init?(string: String) {
         let parts = string.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let side = Side(rawValue: parts[0]), let offset = Double(parts[1]) else { return nil }
+        guard parts.count == 2, let side = Side(rawValue: parts[0]), let offset = Double(parts[1]),
+              offset.isFinite, abs(offset) < 100_000 else { return nil }
         self.init(side: side, offset: CGFloat(offset))
     }
 }
@@ -121,6 +122,15 @@ enum WindowDock {
         if let hit = screens.first(where: { $0.contains(center) }) { return hit }
         func area(_ r: NSRect) -> CGFloat { let i = r.intersection(frame); return i.isNull ? 0 : i.width * i.height }
         return screens.max { area($0) < area($1) } ?? screens.first
+    }
+
+    /// A frame that could be a real window: finite, not empty, and not absurdly large or far away.
+    static func isSane(_ frame: NSRect) -> Bool {
+        let values = [frame.origin.x, frame.origin.y, frame.width, frame.height]
+        guard values.allSatisfy(\.isFinite) else { return false }
+        let limit: CGFloat = 100_000
+        return frame.width > 0 && frame.height > 0 && frame.width < limit && frame.height < limit
+            && abs(frame.minX) < limit && abs(frame.minY) < limit
     }
 
     static func clamped(_ frame: NSRect, screens: [NSRect]) -> NSRect {
@@ -280,7 +290,9 @@ final class DockController {
         guard info["app"] as? String == peer, let frameString = info["frame"] as? String, let panel else { return }
         if info["attachedToPeer"] as? Bool == true, attachment != nil { setAttachment(nil) }
         guard info["visible"] as? Bool == true else { peerFrame = nil; return }
+        // Any local program can post this, so ignore frames no real window could have.
         let other = NSRectFromString(frameString)
+        guard WindowDock.isSane(other) else { return }
         peerFrame = other
         let wasAtDefault = placedAtDefault
         placedAtDefault = false

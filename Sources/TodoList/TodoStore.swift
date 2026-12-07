@@ -233,8 +233,19 @@ final class TodoStore {
         }
     }
 
+    /// Where an email or saved copy lives. Only `emails/<uuid>/<name>` or `copies/<uuid>/<name>` inside the data
+    /// folder, reached without following links, so a tampered todos.json can't point the app at other files.
     func url(for attachment: Attachment) -> URL? {
-        attachment.storedPath.map { root.appendingPathComponent($0) }
+        guard let path = attachment.storedPath else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, ["emails", "copies"].contains(parts[0]), UUID(uuidString: parts[1]) != nil,
+              !parts[2].isEmpty, parts[2] != ".", parts[2] != ".." else { return nil }
+        let folder = root.appendingPathComponent(parts[0]).appendingPathComponent(parts[1])
+        // The <uuid> folder itself must be a real folder, not a link to somewhere else.
+        if let values = try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]), values.isSymbolicLink == true { return nil }
+        let kindFolder = root.appendingPathComponent(parts[0]).resolvingSymlinksInPath().path + "/"
+        guard folder.resolvingSymlinksInPath().path.hasPrefix(kindFolder) else { return nil }
+        return folder.appendingPathComponent(parts[2])
     }
 
     /// Makes an empty `emails/<uuid>/` or `copies/<uuid>/` folder for an incoming file.
@@ -247,9 +258,8 @@ final class TodoStore {
 
     /// Deletes the `<uuid>` folder holding an email or saved copy. Never anything outside `emails/` or `copies/`.
     private func deleteStoredFolder(of attachment: Attachment) {
-        guard let folder = url(for: attachment)?.deletingLastPathComponent().standardizedFileURL else { return }
-        let allowed = ["emails", "copies"].map { root.appendingPathComponent($0).standardizedFileURL.path + "/" }
-        guard allowed.contains(where: { folder.path.hasPrefix($0) }) else { return }
+        // url(for:) only allows a real <uuid> folder directly inside emails/ or copies/.
+        guard let folder = url(for: attachment)?.deletingLastPathComponent() else { return }
         try? FileManager.default.removeItem(at: folder)
     }
 

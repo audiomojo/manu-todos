@@ -13,7 +13,8 @@ mkdir -p install
 ditto "$APP" "install/$APP"
 ditto -c -k --keepParent "$APP" install/TodoList.zip
 
-pkill -x TodoList 2>/dev/null && sleep 1 || true
+# Only this app, not any process that happens to be called TodoList.
+pkill -f 'TodoList\.app/Contents/MacOS/TodoList$' 2>/dev/null && sleep 1 || true
 rm -rf "/Applications/$APP"
 ditto "$APP" "/Applications/$APP"
 open "/Applications/$APP"
