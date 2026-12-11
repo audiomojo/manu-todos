@@ -41,8 +41,8 @@ func testSleep(_ run: SelfTestRun) {
     let later = store.add(text: "Later", due: DayDate(year: 2026, month: 12, day: 20))!
     store.sleep(later.id, days: 3)
     let movedLater = store.open.first { $0.id == later.id }?.due
-    run.expect(movedLater == DayDate(year: 2026, month: 12, day: 13),
-               "sleep sets today + N even for a later due date, got \(String(describing: movedLater))")
+    run.expect(movedLater == DayDate(year: 2026, month: 12, day: 23),
+               "sleep adds N to a future due date, got \(String(describing: movedLater))")
 }
 
 /// The moon button sits left of the due date and pushes the to-do by the Sleep For setting.

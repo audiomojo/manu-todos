@@ -17,7 +17,7 @@ Click the checklist icon in the menu bar to show or hide the window. Type a desc
 | Red | Past due |
 
 - Click the date on a tile ("Today", "Tomorrow", "Fri", "Dec 8") to pick a new one.
-- Click the moon next to the date to put a to-do off: it makes the to-do due 2 days from today, whatever date it had. Change the number of days in **Sleep For ▸**.
+- Click the moon next to the date to put a to-do off: it moves the due date 2 days later, counted from today if the to-do is overdue. Change the number of days in **Sleep For ▸**.
 - Tiles are ordered by due date, overdue first.
 - Colors update by themselves at midnight, after the Mac wakes, and when the clock or time zone changes.
 

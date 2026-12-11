@@ -67,10 +67,10 @@ final class TodoStore {
 
     func setDue(_ id: UUID, _ due: DayDate) { update(id) { $0.due = due } }
     /// Pushes the due date `days` later, counted from the current due date (not today).
-    /// Puts a to-do off: due `days` after today, whatever date it had.
+    /// Puts a to-do off by `days`: counted from today if it's overdue, from its due date otherwise.
     func sleep(_ id: UUID, days: Int) {
-        let target = today.adding(days: days, calendar: calendar)
-        update(id) { $0.due = target }
+        let today = today
+        update(id) { [calendar] in $0.due = max($0.due, today).adding(days: days, calendar: calendar) }
     }
     func complete(_ id: UUID) { update(id) { $0.completedAt = now() } }
     func uncomplete(_ id: UUID) { update(id) { $0.completedAt = nil } }
